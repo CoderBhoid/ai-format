@@ -1,103 +1,112 @@
-import { Container, Eyebrow, Icon, Reveal, ScrollWordReveal } from "./ui";
+import { AGENT_PROMPT } from './DocPortal';
+import { BlurTextReveal, CopyButton, SectionOverline, SmoothReveal } from './ui';
 
-const SAVE = [
+const STEPS = [
   {
-    title: "Milestone completion",
-    desc: "After finishing a major coding phase, debugging loop, or architectural plan.",
+    step: '01',
+    title: 'Paste one setup prompt into your AI',
+    isPromptStep: true,
+    command: 'Ready to paste into Claude, Cursor, Windsurf, or any AI',
+    description:
+      'Your AI reads the GitHub repo, installs aif, creates your organized .aif/projects/ folder, and connects AIF to its own workflow automatically.',
   },
   {
-    title: "Pre-flight checkpoint",
-    desc: "Before high-risk commands  -  migrations, destructive git ops  -  to create a recovery state.",
+    step: '02',
+    title: 'Memory loads on every prompt',
+    isPromptStep: false,
+    command: '$ aif recall --core-and-bridge --json',
+    description:
+      'Once set up, your AI loads your project rules and recent decisions at the start of every chat—no reminders needed.',
   },
   {
-    title: "Session shutdown",
-    desc: "When wrapping up or preparing to hand work off to another agent.",
+    step: '03',
+    title: 'Spin up focused helpers & pin or lock rules',
+    isPromptStep: false,
+    command: '$ aif larp "make an adversarial review" --files auth.rs  ·  aif tv  ·  aif --locked',
+    description:
+      'Give a helper agent one narrow job with hand-picked context, keep important rules forever with aif tv (still editable), or lock files read-only with aif --locked and aif tv --locked.',
+  },
+  {
+    step: '04',
+    title: 'Browse everything in one screen',
+    isPromptStep: false,
+    command: '$ aif',
+    description:
+      'Open the terminal dashboard anytime to browse saved notes, inspect file changes, merge tests, or check linked projects.',
   },
 ];
 
-const LOAD = [
-  {
-    title: "Session resumption",
-    desc: "At the start of a task, if a previously saved .ai snapshot exists in the directory.",
-  },
-  {
-    title: "Shared agent handoff",
-    desc: "When another agent generated a context snapshot and passed it for continuation.",
-  },
-];
-
-function Column({
-  label,
-  icon,
-  items,
-}: {
-  label: string;
-  icon: string;
-  items: { title: string; desc: string }[];
-}) {
+export function Procedures() {
   return (
-    <div className="card flex flex-col p-6 sm:p-7">
-      <div className="flex items-center gap-3">
-        <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-coral/30 bg-coral/5 text-coral">
-          <Icon name={icon} className="h-5 w-5" />
-        </span>
-        <h3 className="font-mono text-sm uppercase tracking-[0.15em] text-neutral-300">
-          {label}
-        </h3>
-      </div>
-
-      <ul className="mt-6 space-y-3">
-        {items.map((it, i) => (
-          <li
-            key={it.title}
-            className="group rounded-lg border border-white/8 bg-ink/60 p-4 transition-colors hover:border-coral/30"
-          >
-            <div className="flex items-start gap-3">
-              <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-md border border-white/10 font-mono text-[11px] text-neutral-400 transition-colors group-hover:border-coral/40 group-hover:text-coral">
-                {String(i + 1).padStart(2, "0")}
-              </span>
-              <div>
-                <div className="text-sm font-semibold text-white">
-                  {it.title}
-                </div>
-                <p className="mt-1 text-sm leading-relaxed text-neutral-400">
-                  {it.desc}
-                </p>
-              </div>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-export default function Procedures() {
-  return (
-    <section id="procedures" className="relative py-20 sm:py-28">
-      <Container>
-        <Reveal className="max-w-2xl">
-          <Eyebrow>operating model</Eyebrow>
-          <ScrollWordReveal
+    <section
+      id="workflow"
+      aria-labelledby="workflow-heading"
+      className="border-b border-border-subtle py-20 sm:py-24"
+    >
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="max-w-2xl">
+          <SmoothReveal>
+            <SectionOverline>04. How it works</SectionOverline>
+          </SmoothReveal>
+          <BlurTextReveal
             as="h2"
-            text="When to save. When to load."
-            className="mt-5 text-3xl font-bold tracking-tight text-white sm:text-4xl font-display-sans"
+            id="workflow-heading"
+            text="Set up once, works on every prompt"
+            className="mt-3 font-serif text-3xl font-medium leading-[1.18] tracking-[-0.02em] text-ink-primary sm:text-4xl"
           />
-          <ScrollWordReveal
-            text="This checklist defines the operational bounds for context tracking. It tells agents when to capture a state milestone and when to restore it."
-            className="mt-4 text-base leading-relaxed text-neutral-400"
+          <BlurTextReveal
+            as="p"
+            delay={0.18}
+            text="No manual config files to write. Give your AI the setup prompt and it hooks AIF into its own workflow for you."
+            className="mt-4 text-base leading-relaxed text-ink-secondary"
           />
-        </Reveal>
-
-        <div className="mt-12 grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <Reveal>
-            <Column label="When to save" icon="checkpoint" items={SAVE} />
-          </Reveal>
-          <Reveal delay={120}>
-            <Column label="When to load" icon="arrow" items={LOAD} />
-          </Reveal>
         </div>
-      </Container>
+
+        <ol className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2">
+          {STEPS.map((item, idx) => (
+            <li key={item.step} className="flex">
+              <SmoothReveal
+                delay={0.07 * idx}
+                className="group surface-elevated card-interactive flex w-full flex-col justify-between rounded-2xl p-6"
+              >
+                <div>
+                  <span className="tabular text-xs font-semibold text-accent">
+                    Step {item.step}
+                  </span>
+                  <h3 className="mt-2 font-serif text-2xl font-medium tracking-[-0.015em] text-ink-primary transition-colors duration-200 group-hover:text-accent-hover">
+                    {item.title}
+                  </h3>
+                  <p className="mt-3 text-sm leading-relaxed text-ink-secondary">
+                    {item.description}
+                  </p>
+                </div>
+                {item.isPromptStep ? (
+                  <div
+                    data-testid="step1-copy-prompt-box"
+                    className="mt-6 flex items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-inset ps-3.5 pe-2 py-2 transition-colors duration-200 group-hover:border-accent/40"
+                  >
+                    <span className="min-w-0 flex-1 truncate text-xs text-ink-secondary">
+                      {item.command}
+                    </span>
+                    <CopyButton
+                      text={AGENT_PROMPT}
+                      label="Copy prompt"
+                      copiedLabel="Copied"
+                      className="shrink-0"
+                    />
+                  </div>
+                ) : (
+                  <div className="mt-6 rounded-lg border border-border-subtle bg-surface-inset px-3.5 py-2.5 transition-colors duration-200 group-hover:border-accent/40">
+                    <code className="block overflow-x-auto text-xs text-ink-primary">
+                      {item.command}
+                    </code>
+                  </div>
+                )}
+              </SmoothReveal>
+            </li>
+          ))}
+        </ol>
+      </div>
     </section>
   );
 }

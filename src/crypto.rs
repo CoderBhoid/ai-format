@@ -1,3 +1,7 @@
+use chacha20poly1305::{
+    aead::{Aead, KeyInit, Payload},
+    ChaCha20Poly1305, Key, Nonce,
+};
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
@@ -33,7 +37,7 @@ pub fn derive_keys(master_key: &[u8; 32]) -> DerivedKeys {
 
 /// Computes HMAC-SHA256
 pub fn compute_hmac(mac_key: &[u8; 32], data: &[u8]) -> [u8; 32] {
-    let mut mac = HmacSha256::new_from_slice(mac_key)
+    let mut mac = <HmacSha256 as Mac>::new_from_slice(mac_key)
         .expect("HMAC-SHA256 supports arbitrary key lengths");
     mac.update(data);
     mac.finalize().into_bytes().into()
@@ -254,8 +258,13 @@ pub fn sanitize_identifier(s: &str) -> String {
         .collect()
 }
 
-/// Resolves keychain path with ~/.gemini/ai-format/keys fallback to .agents/ai-format/keys
+/// Resolves keychain path with AIF_HOME override, then ~/.gemini/ai-format/keys fallback to .agents/ai-format/keys
 pub fn get_keychain_dir() -> PathBuf {
+    if let Ok(aif_home) = std::env::var("AIF_HOME") {
+        if !aif_home.trim().is_empty() {
+            return PathBuf::from(aif_home).join("keys");
+        }
+    }
     if let Some(home) = dirs::home_dir() {
         let p = home.join(".gemini").join("ai-format").join("keys");
         if p.exists() || !Path::new(".agents").exists() {
@@ -333,4 +342,189 @@ pub fn load_or_create_key(project_id: &str, model_id: &str) -> std::io::Result<[
     }
 
     Ok(device_key)
+}
+
+// ============================================================================
+// AIF v4.5 Cryptographic Primitives (BLAKE3 + ChaCha20-Poly1305 AEAD + Zstd)
+// ============================================================================
+
+/// Default Zstd compression level (level 3 = optimal speed/RAM trade-off for 4GB machines)
+pub const ZSTD_DEFAULT_LEVEL: i32 = 3;
+
+/// Computes a 32-byte BLAKE3 hash over arbitrary data
+pub fn blake3_hash(data: &[u8]) -> [u8; 32] {
+    *blake3::hash(data).as_bytes()
+}
+
+/// Streams compression via Zstd level 3 with bounded memory
+pub fn compress_zstd(data: &[u8], level: i32) -> std::io::Result<Vec<u8>> {
+    zstd::stream::encode_all(std::io::Cursor::new(data), level)
+}
+
+/// Streams decompression via Zstd
+pub fn decompress_zstd(data: &[u8]) -> std::io::Result<Vec<u8>> {
+    zstd::stream::decode_all(std::io::Cursor::new(data))
+}
+
+/// Derives an independent per-block AEAD key via BLAKE3 KDF
+pub fn derive_block_key_v45(enc_key: &[u8; 32], salt: &[u8; 16]) -> [u8; 32] {
+    let mut material = [0u8; 48];
+    material[..32].copy_from_slice(enc_key);
+    material[32..].copy_from_slice(salt);
+    blake3::derive_key("aif-v4.5-block-chacha20poly1305-key", &material)
+}
+
+/// Encrypts a v4.5 payload block using Zstd (level 3) + ChaCha20-Poly1305 AEAD with AAD binding
+pub fn encrypt_block_v45(
+    enc_key: &[u8; 32],
+    plaintext: &[u8],
+    aad: &[u8],
+) -> std::io::Result<(Vec<u8>, [u8; 16])> {
+    let mut salt = [0u8; 16];
+    rand::thread_rng().fill(&mut salt);
+    let block_key = derive_block_key_v45(enc_key, &salt);
+    let cipher = ChaCha20Poly1305::new(Key::from_slice(&block_key));
+    let nonce = Nonce::from_slice(&salt[..12]);
+
+    let compressed = compress_zstd(plaintext, ZSTD_DEFAULT_LEVEL)?;
+    let ciphertext = cipher
+        .encrypt(nonce, Payload { msg: &compressed, aad })
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "AEAD encryption failed"))?;
+    Ok((ciphertext, salt))
+}
+
+/// Decrypts a v4.5 payload block using ChaCha20-Poly1305 AEAD verification + Zstd decompression
+pub fn decrypt_block_v45(
+    enc_key: &[u8; 32],
+    salt: &[u8; 16],
+    ciphertext: &[u8],
+    aad: &[u8],
+) -> std::io::Result<Vec<u8>> {
+    let block_key = derive_block_key_v45(enc_key, salt);
+    let cipher = ChaCha20Poly1305::new(Key::from_slice(&block_key));
+    let nonce = Nonce::from_slice(&salt[..12]);
+
+    let compressed = cipher
+        .decrypt(nonce, Payload { msg: ciphertext, aad })
+        .map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "AEAD decryption/authentication failed (wrong key, wrong AAD, or tampered payload)",
+            )
+        })?;
+    decompress_zstd(&compressed)
+}
+
+/// Derives a read-only scoped bridge subkey using BLAKE3 KDF from Project A's key + bridge_id.
+/// Possession of this subkey CANNOT recover the project master key or decrypt any unbridged block.
+pub fn derive_scoped_bridge_key(project_master_key: &[u8; 32], bridge_id: &[u8]) -> [u8; 32] {
+    let mut material = Vec::with_capacity(32 + bridge_id.len());
+    material.extend_from_slice(project_master_key);
+    material.extend_from_slice(bridge_id);
+    blake3::derive_key("aif-v4.5-bridge-v2-scoped-subkey", &material)
+}
+
+/// Encrypts a bridged cluster with a scoped bridge subkey (ChaCha20-Poly1305 + Zstd)
+pub fn encrypt_scoped_bridge_payload(
+    scoped_subkey: &[u8; 32],
+    plaintext: &[u8],
+    bridge_aad: &[u8],
+) -> std::io::Result<(Vec<u8>, [u8; 12])> {
+    let mut nonce_bytes = [0u8; 12];
+    rand::thread_rng().fill(&mut nonce_bytes);
+    let cipher = ChaCha20Poly1305::new(Key::from_slice(scoped_subkey));
+    let nonce = Nonce::from_slice(&nonce_bytes);
+    let compressed = compress_zstd(plaintext, ZSTD_DEFAULT_LEVEL)?;
+    let ciphertext = cipher
+        .encrypt(nonce, Payload { msg: &compressed, aad: bridge_aad })
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "Scoped bridge AEAD encryption failed"))?;
+    Ok((ciphertext, nonce_bytes))
+}
+
+/// Decrypts a bridged cluster using ONLY its scoped bridge subkey
+pub fn decrypt_scoped_bridge_payload(
+    scoped_subkey: &[u8; 32],
+    nonce_bytes: &[u8; 12],
+    ciphertext: &[u8],
+    bridge_aad: &[u8],
+) -> std::io::Result<Vec<u8>> {
+    let cipher = ChaCha20Poly1305::new(Key::from_slice(scoped_subkey));
+    let nonce = Nonce::from_slice(nonce_bytes);
+    let compressed = cipher
+        .decrypt(nonce, Payload { msg: ciphertext, aad: bridge_aad })
+        .map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "Scoped bridge AEAD decryption failed: unauthorized or tampered bridge payload",
+            )
+        })?;
+    decompress_zstd(&compressed)
+}
+
+/// Generates a random 16-byte UUIDv4-style project identifier
+pub fn generate_project_uuid() -> [u8; 16] {
+    let mut uuid = [0u8; 16];
+    rand::thread_rng().fill(&mut uuid);
+    // Set RFC 4122 version 4 & variant bits
+    uuid[6] = (uuid[6] & 0x0f) | 0x40;
+    uuid[8] = (uuid[8] & 0x3f) | 0x80;
+    uuid
+}
+
+/// Deterministically derives a 16-byte project UUID when migrating a legacy v4 file
+pub fn derive_deterministic_project_uuid(project_id: &str, model_id: &str) -> [u8; 16] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"aif-v4.5-project-uuid:");
+    hasher.update(project_id.as_bytes());
+    hasher.update(b":");
+    hasher.update(model_id.as_bytes());
+    let hash = hasher.finalize();
+    let mut uuid = [0u8; 16];
+    uuid.copy_from_slice(&hash.as_bytes()[..16]);
+    uuid[6] = (uuid[6] & 0x0f) | 0x50;
+    uuid[8] = (uuid[8] & 0x3f) | 0x80;
+    uuid
+}
+
+/// Formats a 16-byte UUID as standard lowercase hyphenated string
+pub fn format_uuid(uuid: &[u8; 16]) -> String {
+    format!(
+        "{}-{}-{}-{}-{}",
+        hex::encode(&uuid[0..4]),
+        hex::encode(&uuid[4..6]),
+        hex::encode(&uuid[6..8]),
+        hex::encode(&uuid[8..10]),
+        hex::encode(&uuid[10..16]),
+    )
+}
+
+/// Parses a 16-byte UUID from hex (with or without hyphens)
+pub fn parse_uuid(s: &str) -> Result<[u8; 16], String> {
+    let clean: String = s.chars().filter(|c| *c != '-').collect();
+    let bytes = hex::decode(&clean).map_err(|e| format!("Invalid UUID hex: {}", e))?;
+    if bytes.len() != 16 {
+        return Err(format!("Expected 16-byte UUID, got {} bytes", bytes.len()));
+    }
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&bytes);
+    Ok(out)
+}
+
+/// Creates a dedicated, isolated 256-bit key for a specific project/model pair (for strict cross-project isolation)
+pub fn create_isolated_project_key(project_id: &str, model_id: &str) -> std::io::Result<[u8; 32]> {
+    let key_path = get_key_path(project_id, model_id);
+    if let Some(parent) = key_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut key = [0u8; 32];
+    rand::thread_rng().fill(&mut key);
+    std::fs::write(&key_path, &key)?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600));
+    }
+
+    Ok(key)
 }

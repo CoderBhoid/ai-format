@@ -1,23 +1,87 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#171616" />
-    <link rel="icon" type="image/png" href="/icon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#100f0f" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="robots" content="index, follow" />
+
+    <title>AIF v4.5 — Persistent, Encrypted Memory for Any AI (.ai)</title>
     <meta
       name="description"
-      content="ai-format (.ai) - Deterministic, model-agnostic, local-first version control and state checkpoints for LLMs and autonomous agents."
+      content="One private, encrypted local file that gives any AI persistent memory, undoable history, 24-hour test spaces, and cross-project notes—offline and free."
     />
+    <meta name="author" content="Sednium Technologies" />
+    <link rel="canonical" href="https://ai.sednium.com/" />
+    <link rel="icon" type="image/png" href="/icon.png" />
+
+    <!-- OpenGraph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="AIF by Sednium Technologies" />
+    <meta property="og:title" content="AIF v4.5 — Persistent, Encrypted Memory for Any AI (.ai)" />
+    <meta
+      property="og:description"
+      content="One private, encrypted local file that gives any AI persistent memory, undoable history, 24-hour test spaces, and cross-project notes—offline and free."
+    />
+    <meta property="og:url" content="https://ai.sednium.com/" />
+    <meta property="og:image" content="https://ai.sednium.com/icon.png" />
+    <meta property="og:image:alt" content="AIF v4.5 encrypted AI memory icon" />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AIF v4.5 — Persistent, Encrypted Memory for Any AI (.ai)" />
+    <meta
+      name="twitter:description"
+      content="Private, encrypted local memory and history for any AI—offline and free."
+    />
+    <meta name="twitter:image" content="https://ai.sednium.com/icon.png" />
+
+    <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Urbanist:wght@400;500;600;700;800;900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..700;1,400..700&family=Urbanist:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <title>AIF - Deterministic Version Control &amp; State Checkpoints for LLMs and Agents</title>
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "AIF (.ai) Format by Sednium Technologies",
+            "url": "https://ai.sednium.com/",
+            "description": "One private, encrypted local file that gives any AI persistent memory, undoable history, 24-hour test spaces, and cross-project notes."
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "AIF (AI Format Engine)",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "Linux, macOS, Windows",
+            "softwareVersion": "4.5.0",
+            "license": "https://opensource.org/licenses/MIT",
+            "url": "https://ai.sednium.com/",
+            "downloadUrl": "https://github.com/CoderBhoid/ai-format",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "publisher": {
+              "@type": "Organization",
+              "name": "Sednium Technologies",
+              "url": "https://sednium.com/",
+              "email": "support@sednium.com"
+            }
+          }
+        ]
+      }
+    </script>
   </head>
-  <body>
+  <body class="bg-canvas text-ink-primary">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

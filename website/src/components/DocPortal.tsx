@@ -1,374 +1,446 @@
-import { useState } from "react";
-import { Container, Eyebrow, Icon, Reveal, ScrollWordReveal } from "./ui";
+import React, { useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { BlurTextReveal, CopyButton, SMOOTH_EASE, SectionOverline, SmoothReveal } from './ui';
+import { cn } from '../utils/cn';
 
-const SIDEBAR = [
-  "Quick Start",
-  "CLI Reference",
-  "Orbital Rings & Bridge",
-  "File format spec (V4)",
-  "Changelog",
+type DocTab = 'quickstart' | 'cli' | 'binary' | 'changelog';
+
+const DOC_TABS: { id: DocTab; label: string }[] = [
+  { id: 'quickstart', label: 'Quick start' },
+  { id: 'cli', label: 'Commands & shortcuts' },
+  { id: 'binary', label: 'How .ai files work' },
+  { id: 'changelog', label: 'What’s new' },
 ];
 
-const TOPICS = [
+export const AGENT_PROMPT = `Please set up AIF (.ai v4.5) in this project so you have private, persistent memory across every chat.
+
+What AIF is:
+AIF is a free, offline tool that stores encrypted project memory inside .aif/projects/<project-name>/ organized into 4 folders (tv, int16, int8, int2 — or custom levels like int4, int5, int6), keeps file changes in .aif/objects/, lets you pin rules forever or lock files read-only, and gives you 24-hour helper spaces for focused tasks.
+
+1. Learn how AIF works:
+Read the README and docs from the official GitHub repo:
+https://github.com/CoderBhoid/ai-format
+
+2. Install and initialize AIF (if not already installed):
+- Check \`aif --version\`. If missing or older than 4.5.0, install it:
+  * Linux / macOS: \`curl -fsSL https://ai.sednium.com/install.sh | sh\`
+  * Windows (PowerShell): \`irm https://ai.sednium.com/install.ps1 | iex\`
+  * From source: \`cargo install --git https://github.com/CoderBhoid/ai-format.git\`
+- Run \`aif init\` in this project root. (If you don't have terminal access, give me the exact command to run.)
+
+3. Add AIF to your own harness so it runs automatically at the start of every prompt:
+Detect which coding harness or editor you are running in and configure its native plugin, hook, or auto-loaded rule file (for example: Claude Code hooks / CLAUDE.md, Cursor .cursor/rules/aif.mdc, OpenCode plugin / config, Windsurf .windsurfrules, Copilot .github/copilot-instructions.md, or AGENTS.md) so that:
+- At the start of every prompt/session, you automatically run \`aif recall --core-and-bridge --json\` to load project memory before making changes.
+- After meaningful edits or decisions, you automatically save progress with \`aif checkpoint --summary "<short summary>"\` (optionally pass \`--bits 4\` / \`--bits 6\` for custom detail folders).
+- When I ask to pin a rule so it never fades (still editable), lock a file strictly read-only, customize detail tiers (like \`int4\`, \`int5\`, \`int6\`), spin up a focused helper agent (like \`/larp make an adversarial review\`), branch, undo, or share notes across projects, use the matching \`aif\` command (\`aif tv\`, \`aif --locked\`, \`aif tv --locked\`, \`aif tiers\`, \`aif larp\`, \`aif recall --sandbox <id>\`, \`aif pr\`, \`aif naif\`, \`aif blame\`, \`aif bridge\`).
+
+4. Verify:
+Save an initial checkpoint with \`aif checkpoint --summary "Initialized AIF memory" --json\` and tell me which harness hook/plugin file you configured.`;
+
+const CLI_COMMANDS = [
+  { cmd: 'aif  /  aif tui', desc: 'Open the full-screen terminal view to browse notes, file changes, helper spaces, and linked projects.' },
+  { cmd: 'aif init [--project <name>] [--tiers 16,8,2]', desc: 'Create .aif/projects/<name>/ with tv, int16, int8, int2 (or your custom bit folders) and local file-diff storage.' },
+  { cmd: 'aif checkpoint -s "..." [--bits <2..16>]', desc: 'Save a memory note into the matching tier folder and record a tiny line-delta backup of changed files.' },
+  { cmd: 'aif tiers [--set 16,6,4,2]', desc: 'View or customize your project’s bit-depth folders (for example int4, int5, int6, int12) anytime.' },
+  { cmd: 'aif tv [hash] [--locked] | --evaporate <h> --confirm', desc: 'Keep a note sharp forever in tv/ while your AI can still update it. Add --locked to make it read-only (editable: false).' },
+  { cmd: 'aif --locked  /  aif --unlock --confirm', desc: 'Lock an entire project strictly read-only (editable: false) until you explicitly unlock it.' },
+  { cmd: 'aif naif <hash> [--sync-files]', desc: 'Start a clean history branch from any older save (and optionally restore files to that point).' },
+  { cmd: 'aif larp "<mission>" [--persona <r>] [--files <f>]', desc: 'Spin up a 24-hour helper agent with hand-picked context for one narrow job (like an adversarial code review).' },
+  { cmd: 'aif recall --sandbox <id> [--json]', desc: 'Load only a helper agent’s assigned role, narrow focus, and selected parent notes.' },
+  { cmd: 'aif pr [list|inspect|merge|drop]', desc: 'Review a helper agent’s findings and file changes, keep the good parts, or drop it.' },
+  { cmd: 'aif blame "<query>" [--revert <hash>]', desc: 'Find when a topic or file changed in history, and optionally undo that change.' },
+  { cmd: 'aif bridge [link|list|heat|prune]', desc: 'Link selected notes across different projects with private read-only keys.' },
+  { cmd: 'aif cherrypick <uuid> <hash> [--with-diff]', desc: 'Copy a single note (and optional file change) from another linked project.' },
+  { cmd: 'aif gc', desc: 'Clean up expired 24-hour spaces, prune unused objects, and show how much disk space you saved.' },
+  { cmd: 'aif update [--check | --migrate-only]', desc: 'Download the latest release and safely upgrade older local .ai files.' },
+];
+
+const TUI_KEYS = [
+  { key: '0–4 / Tab', action: 'Switch between Home, History, Helper Spaces, Linked Projects, and File Changes' },
+  { key: 'j / k / ↑ / ↓', action: 'Move up and down through saved notes or helper spaces' },
+  { key: 'J / K / PgUp / PgDn', action: 'Scroll the detail and file-diff preview on the right' },
+  { key: '/ or : or i', action: 'Focus the bottom command bar (/tv, /tv --locked, /locked, /unlock, /larp)' },
+  { key: 'Enter (plain text)', action: 'Type any short summary and press Enter to save a note right away' },
+  { key: 'c / t / l / m / g', action: 'Quick keys: save note, pin TV (editable), start 24h /larp, merge test, clean up' },
+  { key: '? / q', action: 'Show all keyboard shortcuts / Quit' },
+];
+
+const CHANGELOG_ENTRIES = [
   {
-    icon: "terminal",
-    title: "Quick Start",
-    desc: "1-Click universal agent prompt and one-line curl installer.",
-    tab: "Quick Start",
+    version: 'v4.5',
+    badge: 'Current release',
+    highlight: true,
+    title: 'Organized project folders, custom bit levels, history, True Vacuum, locks & terminal screen',
+    items: [
+      'Moved project storage cleanly inside .aif/projects/<project-name>/ with four built-in chat folders (tv/, int16/, int8/, int2/) so workspaces stay tidy and easy to manage.',
+      'Added customizable detail levels (aif tiers --set 16,6,4,2 or --bits <2..16>) so you can create your own precision folders like int4/, int5/, or int6/.',
+      'Added Git-style save history with branching (aif naif), causal history search & undo (aif blame --revert), and automatic upgrades from older v3/v4/v4.1 files.',
+      'Separated never-fading True Vacuum (aif tv, stays editable by your AI) from strict read-only locks (aif --locked and aif tv --locked, editable: false).',
+      'Added 24-hour focused helper agents (aif larp / aif pr), compact zstd line-delta code diff storage in .aif/objects/, private cross-project links, an interactive terminal screen with the centered AIF ASCII logo, and a one-command updater (aif update).',
+    ],
   },
   {
-    icon: "doc",
-    title: "CLI Reference",
-    desc: "Every command, flag, and argument typed and explained.",
-    tab: "CLI Reference",
+    version: 'v4.1',
+    badge: 'Oct 2026',
+    highlight: false,
+    title: 'Zero-token Git hooks, shell exit traps, multi-harness plugins & model-agnostic rebrand',
+    items: [
+      'Added an automatic Git post-commit hook installer in aif init so every commit records project progress into memory with zero extra AI tokens or tool calls.',
+      'Added automatic shell and app close exit traps (~/.bashrc and ~/.zshrc) that checkpoint your session in milliseconds when a terminal or IDE closes.',
+      'Built native plugin & multi-harness setup rules covering Claude Code, Cursor, Windsurf, Copilot, and AGENTS.md alongside the universal agent setup prompt.',
+      'Rebranded AIF as deterministic, model-agnostic, local-first version control and state checkpoints for any AI coding assistant.',
+    ],
   },
   {
-    icon: "hub",
-    title: "Orbital Rings & Bridge",
-    desc: "Red Core, Middle Ring, Outer Crust, and Cross-Project Bridge.",
-    tab: "Orbital Rings & Bridge",
+    version: 'v4.0',
+    badge: 'Oct 2026',
+    highlight: false,
+    title: 'Complete Rust engine rewrite, three memory rings & cross-project bridge',
+    items: [
+      'Rewrote the entire engine from Python into a fast, single-binary compiled Rust CLI (aif) built to run smoothly offline on everyday laptops.',
+      'Introduced 256-bit single-key deterministic encryption with restricted local keychains (0600 permissions) and authenticated block unpacking.',
+      'Implemented the three automatic memory rings (16-bit full detail, 8-bit trimmed summaries, and 2-bit short takeaways) plus the first cross-project bridge (bridge_nexus.ai).',
+      'Added OS-level crash protection (aif scratch + SIGINT/SIGTERM signal trapping) so Ctrl+C or sudden stops never lose in-flight work, plus one-line install.sh / install.ps1 installers.',
+    ],
   },
   {
-    icon: "shield",
-    title: "File format spec (V4)",
-    desc: "AIF\\x04 binary layout, ChaCha20 EtM, and 0600 keychains.",
-    tab: "File format spec (V4)",
+    version: 'v3.0',
+    badge: 'Jun 2026',
+    highlight: false,
+    title: 'Block-partitioned Python engine, lazy loading & linked memory graph',
+    items: [
+      'Shipped the first working .ai-format suite in Python (ai_format_production.py, ai_format_temporal.py, autonomous_optimizer.py, save_active_context.py, recall_context.py, and ai.bat).',
+      'Added Encrypt-then-MAC authenticated encryption and partial envelope unpacking so an AI can decrypt only the exact block it needs instead of reading the whole file.',
+      'Built importance-weighted decay (keeping frequently used notes sharp while compressing unused ones), crypto hash links forming a knowledge graph, and initial AGENTS.md / SKILL.md agent rules.',
+    ],
+  },
+  {
+    version: 'v2.0',
+    badge: 'Early 2026',
+    highlight: false,
+    title: 'Forgetting curves, L1/L2/L3 memory hierarchy & cross-model fallback',
+    items: [
+      'Designed Ebbinghaus forgetting curves combined with attention weighting so important project facts resist fading over time.',
+      'Mapped out the L1 active chat / L2 local notes / L3 encrypted .ai archive workflow to keep active chat windows fast and clean.',
+      'Added compressed text fallback strategies so different AI models can share and read the same saved project history without model lock-in.',
+    ],
+  },
+  {
+    version: 'v1.0',
+    badge: 'Origin',
+    highlight: false,
+    title: 'The .ai file format concept & security blueprint (research.md)',
+    items: [
+      'Authored the original .ai-format architecture paper proposing a private, compact binary alternative to messy .md, .txt, and .json note dumps.',
+      'Explored low-bit memory compression (from 16-bit down to 4-bit and 2-bit), compact gist summaries, and post-quantum / authenticated local encryption (ML-KEM + AES-256-GCM / ChaCha20).',
+      'Established the core principle that still powers AIF today: fast local memory that belongs strictly to you, completely offline and free.',
+    ],
   },
 ];
 
-const DOCS_DATA: Record<
-  string,
-  {
-    tag: string;
-    title: string;
-    desc: string;
-    content: string;
-    note: string;
-  }
-> = {
-  "Quick Start": {
-    tag: "INSTALL",
-    title: "Quick Start and Agent Migration",
-    desc: "Deploy AIF V4 in seconds via the one-line installer or copy the universal prompt directly to your AI agent.",
-    content: `<div class="space-y-6 text-sm text-neutral-300 leading-relaxed font-sans">
-  <p>
-    AIF V4 compiles to a single standalone binary named <code>aif</code>. You can install it on your system with one command or instruct your AI coding assistant to configure itself automatically.
-  </p>
+export function DocPortal() {
+  const [activeTab, setActiveTab] = useState<DocTab>('quickstart');
+  const prefersReduced = useReducedMotion();
 
-  <h4 class="text-white font-semibold text-base mt-4 font-display-serif italic">Option 1: One-Line Installer</h4>
-  <p>Run this script in your terminal on Linux or macOS:</p>
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-4 font-mono text-xs text-coral overflow-x-auto">curl -fsSL https://ai.sednium.com/install.sh | sh</pre>
-
-  <p class="mt-2">On Windows (PowerShell):</p>
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-4 font-mono text-xs text-coral overflow-x-auto">irm https://ai.sednium.com/install.ps1 | iex</pre>
-
-  <h4 class="text-white font-semibold text-base mt-4 font-display-serif italic">Option 2: The Universal Agent Migration Prompt</h4>
-  <p>
-    Copy and paste this instruction block into Cursor, Claude Code, Antigravity, or Windsurf. Your agent will clone the repository, build the Rust binary, and inject the persistent memory lifecycle into your global configuration automatically:
-  </p>
-
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-4 font-mono text-xs text-neutral-200 overflow-x-auto whitespace-pre">You are an expert systems engineer. Install the AIF V4 (ai-format) engine: deterministic, model-agnostic, local-first version control and state checkpoints for LLMs and agents and configure my global agent rules:
-
-1. Clone and compile:
-   git clone https://github.com/CoderBhoid/ai-format.git ~/.ai-format
-   cd ~/.ai-format && cargo build --release
-   mkdir -p ~/.local/bin && ln -sf ~/.ai-format/target/release/aif ~/.local/bin/aif
-
-2. Initialize memory for current project:
-   aif init --project "$(basename "$PWD")" --model "default"
-
-3. Update my global agent instructions (e.g. ~/.cursorrules, ~/.claude/CLAUDE.md, or ~/.gemini/config/AGENTS.md):
-   - At session start: run \`aif recall --core-and-bridge\`
-   - Before multi-step tasks: run \`aif scratch "&lt;active task&gt;"\`
-   - End of turn: run \`aif note --project &lt;project&gt; --importance &lt;0.0-1.0&gt; --summary "&lt;summary&gt;"\`
-   - Cross-project context: run \`aif bridge --query "&lt;topic&gt;"\`
-
-4. Verify setup:
-   aif note --importance 0.95 --summary "AIF V4 migration complete"
-   aif recall --core-and-bridge</pre>
-</div>`,
-    note: "The installer places the binary in ~/.local/bin/aif and runs automated IDE rule discovery."
-  },
-  "CLI Reference": {
-    tag: "CLI",
-    title: "Command-Line Interface Reference",
-    desc: "Complete documentation for every subcommand in the aif binary.",
-    content: `<div class="space-y-6 text-sm text-neutral-300 leading-relaxed font-sans">
-  <p>
-    The compiled binary provides eight commands. Each command is tuned for sub-millisecond execution and deterministic exit codes.
-  </p>
-
-  <h4 class="text-white font-semibold text-base mt-4">1. aif init</h4>
-  <p>Creates <code>&lt;project&gt;.ai</code>, generates the 256-bit AEAD key with 0600 permissions, registers the project in <code>bridge_nexus.ai</code>, and auto-injects agent rules into detected IDE configs.</p>
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-3 font-mono text-xs text-coral">aif init --project frontend_web --model gemini-3.5-flash</pre>
-
-  <h4 class="text-white font-semibold text-base mt-4">2. aif note</h4>
-  <p>Appends a cognitive memory block. Places notes into Red Core (>=0.70), Middle Ring (0.30-0.69, stop words pruned), or Outer Crust (&lt;0.30, summarized).</p>
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-3 font-mono text-xs text-coral">aif note --project frontend_web --importance 0.92 --summary "Migrated state store to Zustand" --tags "state,store,arch"</pre>
-
-  <h4 class="text-white font-semibold text-base mt-4">3. aif recall</h4>
-  <p>Retrieves memories via Partial Envelope Unpacking. Supports loading Red Core, searching queries, or reading raw block payloads.</p>
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-3 font-mono text-xs text-coral">aif recall --core-and-bridge
-aif recall --query "Zustand"
-aif recall --block note_1720000000_0</pre>
-
-  <h4 class="text-white font-semibold text-base mt-4">4. aif bridge</h4>
-  <p>Queries cross-project memory pointers in <code>bridge_nexus.ai</code> and directly seeks target project core blocks in under 1 millisecond.</p>
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-3 font-mono text-xs text-coral">aif bridge --query "authentication"
-aif bridge --project backend_api</pre>
-
-  <h4 class="text-white font-semibold text-base mt-4">5. aif scratch</h4>
-  <p>Writes volatile in-flight state to <code>.scratch_state.tmp</code>. Armed signal handlers automatically flush this buffer to Red Core on interrupt.</p>
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-3 font-mono text-xs text-coral">aif scratch "Refactoring auth token validation and running integration tests"</pre>
-
-  <h4 class="text-white font-semibold text-base mt-4">6. aif reweight</h4>
-  <p>Promotes or demotes existing memories. Recalculates ring placement and adjusts quantization dynamically.</p>
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-3 font-mono text-xs text-coral">aif reweight --block note_1720000000_1 --importance 0.88</pre>
-
-  <h4 class="text-white font-semibold text-base mt-4">7. aif optimize</h4>
-  <p>Runs Ebbinghaus temporal decay, reassigns blocks across orbital rings, and upgrades legacy V3 files to V4.</p>
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-3 font-mono text-xs text-coral">aif optimize --delta 0.05 --keywords "auth,zustand"</pre>
-
-  <h4 class="text-white font-semibold text-base mt-4">8. aif watch</h4>
-  <p>Foreground process holding signal traps active. Catches Ctrl+C or kill signals and commits volatile state to core memory before exiting.</p>
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-3 font-mono text-xs text-coral">aif watch --project frontend_web</pre>
-</div>`,
-    note: "All commands return exit code 0 on success and exit code 1 on verification failure."
-  },
-  "Orbital Rings & Bridge": {
-    tag: "ARCHITECTURE",
-    title: "Orbital Gravity Rings & Cross-Project Synaptic Bridge",
-    desc: "Hierarchical memory organization and sub-millisecond cross-repository context sharing.",
-    content: `<div class="space-y-6 text-sm text-neutral-300 leading-relaxed font-sans">
-  <p>
-    Standard flat context dumps force models to waste input tokens re-reading low-priority logs. AIF V4 introduces concentric gravity rings governed by agent-evaluated attention scores:
-  </p>
-
-  <h4 class="text-white font-semibold text-base mt-4">1. Red Core (INT16_CORE / FP16_RAW)</h4>
-  <p>
-    Triggered when importance score is greater than or equal to 0.70. Retains high-importance architectural choices, schema definitions, and interrupted states. Loaded on chat boot and indexed in the master bridge.
-  </p>
-
-  <h4 class="text-white font-semibold text-base mt-4">2. Black Middle Ring (INT8_RING)</h4>
-  <p>
-    Triggered when importance score is between 0.30 and 0.69. Standard turn notes and implementation steps. Common helper words and stop words are stripped to compress token consumption while preserving semantics.
-  </p>
-
-  <h4 class="text-white font-semibold text-base mt-4">3. Blue Outer Crust (INT2_CRUST)</h4>
-  <p>
-    Triggered when importance score is below 0.30 or after temporal decay. Notes are compressed into concise gist summaries.
-  </p>
-
-  <h4 class="text-white font-semibold text-base mt-4">4. Cross-Project Synaptic Bridge</h4>
-  <p>
-    <code>bridge_nexus.ai</code> stores direct byte offsets to Red Core blocks across projects. When Project B needs context from Project A, the engine opens Project A's file, seeks straight to the byte offset, verifies the block HMAC, and unpacks the memory in under 1 millisecond without touching outer rings.
-  </p>
-</div>`,
-    note: "Orbital migration happens automatically when running 'aif optimize' or 'aif reweight'."
-  },
-  "File format spec (V4)": {
-    tag: "SPEC",
-    title: "AIF V4 Binary Format Specification",
-    desc: "The binary structure of .ai V4 files, ChaCha20 Encrypt-then-MAC, and 0600 keychains.",
-    content: `<div class="space-y-6 text-sm text-neutral-300 leading-relaxed font-sans">
-  <p>
-    AIF V4 files start with the 4-byte magic signature <code>b"AIF\\x04"</code> followed by the structural header and concatenated block ciphertexts.
-  </p>
-
-  <h4 class="text-white font-semibold text-base mt-4">Binary Envelope Layout</h4>
-  <pre class="bg-black/40 border border-white/8 rounded-lg p-4 font-mono text-xs text-neutral-200 overflow-x-auto whitespace-pre">+---------------------+--------------------+--------------------+--------------------+---------------------+
-| MAGIC (4 Bytes)     | HEADER_LEN (4B)    | HEADER_MAC (32B)   | HEADER_JSON (NB)   | PAYLOAD BYTES (MB)  |
-| b"AIF\\x04"          | Big-endian u32     | HMAC-SHA256        | Unencrypted JSON   | Block ciphertexts   |
-+---------------------+--------------------+--------------------+--------------------+---------------------+</pre>
-
-  <h4 class="text-white font-semibold text-base mt-4">Cryptographic Details</h4>
-  <ul class="list-disc pl-5 space-y-2">
-    <li><strong>Key Splitting:</strong> Master 32-byte key generates independent K_enc and K_mac keys via SHA-256.</li>
-    <li><strong>Block Encryption:</strong> Each block draws a 16-byte random salt, derives a block key, compresses with Gzip, and encrypts with ChaCha20.</li>
-    <li><strong>Integrity:</strong> Encrypt-then-MAC with HMAC-SHA256 over salt + ciphertext. Constant-time checks prevent timing attacks.</li>
-    <li><strong>Keychain:</strong> Keys live in <code>~/.gemini/ai-format/keys/&lt;project&gt;__&lt;model&gt;.key</code> locked to 0600 permissions.</li>
-  </ul>
-</div>`,
-    note: "The engine retains full backwards compatibility, reading and upgrading legacy AIF\\x03 files."
-  },
-  "Changelog": {
-    tag: "RELEASES",
-    title: "Release Changelog",
-    desc: "Version history and evolutionary milestones of the .ai-format standard.",
-    content: `<div class="space-y-6 text-sm text-neutral-300 leading-relaxed font-sans">
-  <div class="border-l-2 border-coral pl-4">
-    <h4 class="text-white font-semibold text-base font-mono">v4.0.0 (Rust Engine & Orbital Memory Cluster)</h4>
-    <p class="text-xs text-neutral-400 mt-0.5">October 2026</p>
-    <ul class="list-disc pl-5 space-y-1.5 mt-2">
-      <li>Rewrote core engine from Python into a high-performance compiled Rust crate and binary (<code>aif</code>).</li>
-      <li>Implemented three Orbital Gravity Rings (<code>INT16_CORE</code>, <code>INT8_RING</code>, <code>INT2_CRUST</code>).</li>
-      <li>Added Cross-Project Synaptic Bridge (<code>bridge_nexus.ai</code>) with sub-millisecond direct byte-offset retrieval.</li>
-      <li>Introduced Single-Key Project-Model Binding locked to OS-level 0600 permissions.</li>
-      <li>Added interrupt trap daemon (<code>aif scratch</code> + SIGINT/SIGTERM hook) to eliminate lost state on abrupt pauses.</li>
-      <li>Implemented automated IDE rule discovery in <code>aif init</code> for Cursor, Windsurf, Claude Code, and Antigravity.</li>
-      <li>Added one-line curl and PowerShell installer scripts with automated release workflows.</li>
-    </ul>
-  </div>
-
-  <div class="border-l-2 border-white/20 pl-4 mt-6">
-    <h4 class="text-white font-semibold text-base font-mono">v3.0.0 (Block-Based AEAD & Lazy Loading)</h4>
-    <p class="text-xs text-neutral-400 mt-0.5">June 2026</p>
-    <ul class="list-disc pl-5 space-y-1.5 mt-2">
-      <li>Partitioned context files into independent logical blocks with HMAC-verified structural headers.</li>
-      <li>Implemented partial envelope unpacking to allow selective block reads via byte seek.</li>
-      <li>Introduced initial temporal decay formulas and autonomous background optimization scripts.</li>
-    </ul>
-  </div>
-
-  <div class="border-l-2 border-white/20 pl-4 mt-6">
-    <h4 class="text-white font-semibold text-base font-mono">v2.0.0 (Temporal Attention Model)</h4>
-    <p class="text-xs text-neutral-400 mt-0.5">June 2026</p>
-    <ul class="list-disc pl-5 space-y-1.5 mt-2">
-      <li>Added temporal memory decay with exponential Ebbinghaus forgetting curves.</li>
-      <li>Introduced three attention-based quantization tiers (FP16_RAW, INT8, and INT2).</li>
-    </ul>
-  </div>
-
-  <div class="border-l-2 border-white/20 pl-4 mt-6">
-    <h4 class="text-white font-semibold text-base font-mono">v1.0.0 (Initial Prototype)</h4>
-    <p class="text-xs text-neutral-400 mt-0.5">June 2026</p>
-    <ul class="list-disc pl-5 space-y-1.5 mt-2">
-      <li>Initial concept and prototype for encrypted cognitive snapshots for LLM agents.</li>
-    </ul>
-  </div>
-</div>`,
-    note: "Upgrading from V3 is automatic. Running 'aif optimize' migrates existing files to AIF\\x04."
-  }
-};
-
-export default function DocPortal() {
-  const [activeTab, setActiveTab] = useState("Quick Start");
-  const doc = DOCS_DATA[activeTab] || DOCS_DATA["Quick Start"];
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveTab(DOC_TABS[(idx + 1) % DOC_TABS.length].id);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveTab(DOC_TABS[(idx - 1 + DOC_TABS.length) % DOC_TABS.length].id);
+    }
+  };
 
   return (
-    <section id="docs" className="relative py-20 sm:py-28">
-      <Container>
-        <Reveal className="max-w-2xl">
-          <Eyebrow>documentation</Eyebrow>
-          <ScrollWordReveal
+    <section id="docs" aria-labelledby="docs-heading" className="py-20 sm:py-24">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="max-w-2xl">
+          <SmoothReveal>
+            <SectionOverline>05. Documentation</SectionOverline>
+          </SmoothReveal>
+          <BlurTextReveal
             as="h2"
-            text="Developer Integration Center."
-            className="mt-5 text-3xl font-bold tracking-tight text-white sm:text-4xl font-display-sans"
+            id="docs-heading"
+            text="One prompt to set up any AI"
+            className="mt-3 font-serif text-3xl font-medium leading-[1.18] tracking-[-0.02em] text-ink-primary sm:text-4xl"
           />
-          <ScrollWordReveal
-            text="Explore the AIF V4 Rust CLI, orbital memory hierarchy, cross-project bridge, and the full binary specification."
-            className="mt-4 text-base leading-relaxed text-neutral-400"
+          <BlurTextReveal
+            as="p"
+            delay={0.18}
+            text="Works with any coding assistant, local model, or shell script. No accounts or lock-in."
+            className="mt-4 text-base leading-relaxed text-ink-secondary"
           />
-        </Reveal>
+        </div>
 
-        <Reveal delay={120}>
-          <div className="mt-12 overflow-hidden rounded-2xl border border-white/10 bg-panel shadow-2xl shadow-black/40">
-            {/* window chrome */}
-            <div className="flex items-center gap-3 border-b border-white/8 bg-ink/80 px-4 py-3">
-              <div className="flex gap-1.5">
-                <span className="h-3 w-3 rounded-full bg-[#ff5f57]" />
-                <span className="h-3 w-3 rounded-full bg-[#febc2e]" />
-                <span className="h-3 w-3 rounded-full bg-[#28c840]" />
-              </div>
-              <div className="mx-auto flex items-center gap-2 rounded-md border border-white/8 bg-army px-3 py-1 font-mono text-[11px] text-neutral-500">
-                <Icon name="globe" className="h-3.5 w-3.5" />
-                ai.sednium.com/#docs
-              </div>
-              <span className="hidden font-mono text-[10px] uppercase tracking-wider text-neutral-600 sm:block">
-                preview
-              </span>
-            </div>
+        {/* Accessible ARIA Tablist */}
+        <div
+          role="tablist"
+          aria-label="Documentation sections"
+          className="mt-10 flex flex-wrap gap-2 border-b border-border-subtle pb-4"
+        >
+          {DOC_TABS.map((tab, idx) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`doc-tab-${tab.id}`}
+                aria-selected={selected}
+                aria-controls={`doc-panel-${tab.id}`}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(e) => handleKeyDown(e, idx)}
+                className={cn(
+                  'press-scale hover-lift min-h-[42px] rounded-lg border px-4 py-2 text-sm font-medium cursor-pointer',
+                  selected
+                    ? 'border-accent bg-accent text-ink-on-accent font-semibold shadow-[0_6px_22px_-8px_rgba(249,92,75,0.65)]'
+                    : 'border-border-subtle bg-surface-card text-ink-secondary hover:border-accent/50 hover:bg-surface-elevated hover:text-ink-primary'
+                )}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
 
-            {/* body */}
-            <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr]">
-              {/* sidebar for desktop, horizontal bar for mobile */}
-              <aside className="border-b border-white/8 bg-ink/40 p-4 lg:border-b-0 lg:border-r lg:p-4">
-                <div className="hidden px-2 font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 lg:block">
-                  Contents
-                </div>
-                <nav className="flex flex-row gap-1.5 overflow-x-auto pb-2 lg:mt-3 lg:flex-col lg:space-y-1 lg:overflow-x-visible lg:pb-0 scrollbar-none">
-                  {SIDEBAR.map((s, i) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setActiveTab(s)}
-                      className={
-                        "flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors " +
-                        (activeTab === s
-                          ? "bg-coral/10 text-coral font-medium"
-                          : "text-neutral-400 hover:bg-white/5 hover:text-neutral-200")
-                      }
-                    >
-                      <span className="font-mono text-[10px] text-neutral-600">
-                        0{i + 1}
-                      </span>
-                      {s}
-                    </button>
-                  ))}
-                </nav>
-              </aside>
-
-              {/* main content */}
-              <div className="p-5 sm:p-8 min-h-[480px] flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="chip">{doc.tag}</span>
+        {/* Tabpanel */}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            role="tabpanel"
+            id={`doc-panel-${activeTab}`}
+            aria-labelledby={`doc-tab-${activeTab}`}
+            initial={
+              prefersReduced
+                ? { opacity: 0 }
+                : { opacity: 0, filter: 'blur(5px)', y: 8 }
+            }
+            animate={
+              prefersReduced
+                ? { opacity: 1 }
+                : { opacity: 1, filter: 'blur(0px)', y: 0 }
+            }
+            exit={
+              prefersReduced
+                ? { opacity: 0 }
+                : { opacity: 0, filter: 'blur(4px)', y: -6 }
+            }
+            transition={{ duration: prefersReduced ? 0.14 : 0.28, ease: SMOOTH_EASE }}
+            className="mt-8"
+          >
+            {activeTab === 'quickstart' && (
+              <div className="surface-elevated rounded-2xl p-6 sm:p-8">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="max-w-2xl">
+                    <h3 className="font-serif text-2xl font-medium text-ink-primary">
+                      Paste one prompt — your AI sets up everything
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
+                      Copy this into Claude Code, Cursor, OpenCode, Windsurf, Codex, or any coding
+                      AI. It learns AIF from GitHub, installs it, sets up your project folder, and
+                      connects AIF to its own workflow so memory loads automatically on every
+                      prompt.
+                    </p>
                   </div>
-                  <h3 className="mt-4 text-xl font-bold text-white sm:text-2xl font-display-serif italic">
-                    {doc.title}
-                  </h3>
-                  <p className="mt-2 max-w-xl text-sm leading-relaxed text-neutral-400 font-display-sans">
-                    {doc.desc}
-                  </p>
-
-                  {/* code preview */}
-                  <div 
-                    className="mt-6 overflow-x-auto rounded-lg border border-white/8 bg-ink p-4 text-neutral-200 sm:p-5"
-                    dangerouslySetInnerHTML={{ __html: doc.content }}
+                  <CopyButton
+                    text={AGENT_PROMPT}
+                    label="Copy setup prompt"
+                    copiedLabel="Prompt copied"
                   />
                 </div>
 
-                {/* doc note */}
-                <div className="mt-8 border-l-2 border-coral bg-white/2 p-4 rounded-r-md text-xs text-neutral-400 font-display-sans">
-                  {doc.note}
+                <pre className="mt-5 max-h-[420px] overflow-auto overscroll-contain rounded-xl border border-border-subtle bg-surface-inset p-4 sm:p-5 text-xs leading-6 text-ink-secondary whitespace-pre-wrap">
+                  <code>{AGENT_PROMPT}</code>
+                </pre>
+
+                <p className="mt-4 text-xs text-ink-muted">
+                  Prefer to install manually? Grab the script or source code on{' '}
+                  <a
+                    href="https://github.com/CoderBhoid/ai-format"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="link-editorial text-ink-secondary"
+                  >
+                    github.com/CoderBhoid/ai-format
+                  </a>
+                  .
+                </p>
+              </div>
+            )}
+
+            {activeTab === 'cli' && (
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <div className="surface-elevated rounded-2xl p-6 lg:col-span-7">
+                  <h3 className="font-serif text-xl font-medium text-ink-primary">
+                    CLI commands
+                  </h3>
+                  <p className="mt-1 text-sm text-ink-muted">
+                    Add <code className="text-ink-primary">--json</code> to any command when
+                    connecting scripts or automation.
+                  </p>
+                  <div className="mt-5 overflow-x-auto">
+                    <table className="w-full border-collapse text-start text-sm">
+                      <thead>
+                        <tr className="border-b border-border-subtle text-xs font-semibold text-ink-muted">
+                          <th scope="col" className="pb-3 pe-4 text-start font-medium">Command</th>
+                          <th scope="col" className="pb-3 text-start font-medium">What it does</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border-subtle">
+                        {CLI_COMMANDS.map((row) => (
+                          <tr
+                            key={row.cmd}
+                            className="transition-colors duration-150 hover:bg-surface-elevated/60"
+                          >
+                            <td className="px-2 py-3 pe-4 align-top text-xs font-medium text-accent-soft whitespace-nowrap">
+                              {row.cmd}
+                            </td>
+                            <td className="px-2 py-3 align-top text-xs leading-relaxed text-ink-secondary">
+                              {row.desc}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="surface-elevated rounded-2xl p-6 lg:col-span-5">
+                  <h3 className="font-serif text-xl font-medium text-ink-primary">
+                    Terminal screen shortcuts
+                  </h3>
+                  <p className="mt-1 text-sm text-ink-muted">
+                    Fast keyboard navigation so you don’t have to memorize long command flags.
+                  </p>
+                  <dl className="mt-5 divide-y divide-border-subtle">
+                    {TUI_KEYS.map((item) => (
+                      <div
+                        key={item.key}
+                        className="rounded-md px-2 py-3 transition-colors duration-150 hover:bg-surface-elevated/55"
+                      >
+                        <dt className="text-xs font-semibold text-ink-primary">
+                          {item.key}
+                        </dt>
+                        <dd className="mt-1 text-xs leading-relaxed text-ink-muted">
+                          {item.action}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
                 </div>
               </div>
-            </div>
-          </div>
-        </Reveal>
+            )}
 
-        {/* Quick Links / Related Topics */}
-        <Reveal delay={200}>
-          <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {TOPICS.map((t) => (
-              <button
-                key={t.title}
-                type="button"
-                onClick={() => setActiveTab(t.tab)}
-                className="group relative flex items-start gap-4 overflow-hidden rounded-xl border border-white/8 bg-ink/60 p-4 text-left transition-all duration-300 hover:-translate-y-0.5 hover:border-coral/40 hover:bg-panel-2"
-              >
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 text-neutral-300 transition-colors group-hover:border-coral/40 group-hover:text-coral">
-                  <Icon name={t.icon} className="h-5 w-5" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-white">
-                      {t.title}
-                    </span>
-                    <Icon
-                      name="arrow"
-                      className="h-3.5 w-3.5 -translate-x-1 text-neutral-600 opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:text-coral group-hover:opacity-100"
-                    />
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-neutral-400">
-                    {t.desc}
-                  </p>
+            {activeTab === 'binary' && (
+              <div className="surface-elevated rounded-2xl p-6 sm:p-8">
+                <h3 className="font-serif text-xl font-medium text-ink-primary">
+                  How your project folder is organized
+                </h3>
+                <p className="mt-2 max-w-[68ch] text-sm leading-relaxed text-ink-secondary">
+                  Instead of dropping loose files in your project root, AIF organizes every project
+                  cleanly inside <code className="text-ink-primary">.aif/projects/&lt;project-name&gt;/</code>{' '}
+                  with dedicated tier folders—and you can add custom bit levels like{' '}
+                  <code className="text-ink-primary">int4/</code>,{' '}
+                  <code className="text-ink-primary">int5/</code>, or{' '}
+                  <code className="text-ink-primary">int6/</code> anytime. Older root-level{' '}
+                  <code className="text-ink-primary">.ai</code> files still load and upgrade seamlessly.
+                </p>
+
+                <div className="mt-6 overflow-x-auto">
+                  <table className="w-full border-collapse text-start text-sm">
+                    <thead>
+                      <tr className="border-b border-border-subtle text-xs font-semibold text-ink-muted">
+                        <th scope="col" className="pb-3 pe-4 text-start font-medium">Folder or file</th>
+                        <th scope="col" className="pb-3 pe-4 text-start font-medium">Detail level</th>
+                        <th scope="col" className="pb-3 text-start font-medium">What lives inside</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-subtle text-xs">
+                      <tr>
+                        <td className="py-3 pe-4 font-semibold text-ink-primary">.aif/projects/&lt;name&gt;/tv/</td>
+                        <td className="tabular py-3 pe-4 text-accent">Never fades</td>
+                        <td className="py-3 text-ink-secondary">
+                          Pinned project rules kept sharp forever while still editable by your AI (add{' '}
+                          <code className="text-ink-primary">--locked</code> to make read-only).
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-3 pe-4 font-semibold text-ink-primary">.aif/projects/&lt;name&gt;/int16/</td>
+                        <td className="tabular py-3 pe-4 text-ink-muted">16-bit full</td>
+                        <td className="py-3 text-ink-secondary">
+                          Recent chats, active architecture choices, and exact notes loaded at the start of each session.
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-3 pe-4 font-semibold text-ink-primary">.aif/projects/&lt;name&gt;/int8/</td>
+                        <td className="tabular py-3 pe-4 text-ink-muted">8-bit summary</td>
+                        <td className="py-3 text-ink-secondary">
+                          Older working notes trimmed down to key points so they stay useful without wasting space.
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-3 pe-4 font-semibold text-ink-primary">.aif/projects/&lt;name&gt;/int2/</td>
+                        <td className="tabular py-3 pe-4 text-ink-muted">2-bit core ideas</td>
+                        <td className="py-3 text-ink-secondary">
+                          Long-term takeaways distilled into tiny connected summaries.
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-3 pe-4 font-semibold text-ink-primary">.aif/projects/&lt;name&gt;/int&lt;N&gt;/</td>
+                        <td className="tabular py-3 pe-4 text-ink-muted">Custom (1–16 bit)</td>
+                        <td className="py-3 text-ink-secondary">
+                          Any custom detail folders you choose (such as <code className="text-ink-primary">int4/</code>,{' '}
+                          <code className="text-ink-primary">int5/</code>, or <code className="text-ink-primary">int6/</code>)
+                          via <code className="text-ink-primary">aif tiers --set</code>.
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="py-3 pe-4 font-semibold text-ink-primary">.aif/objects/</td>
+                        <td className="tabular py-3 pe-4 text-ink-muted">Line-deltas</td>
+                        <td className="py-3 text-ink-secondary">
+                          Compact zstd file-change history kept separate from chats so big diffs never slow down your AI.
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
-              </button>
-            ))}
-          </div>
-        </Reveal>
-      </Container>
+              </div>
+            )}
+
+            {activeTab === 'changelog' && (
+              <div className="space-y-4">
+                {CHANGELOG_ENTRIES.map((release) => (
+                  <article
+                    key={release.version}
+                    className="surface-elevated card-interactive rounded-2xl p-6"
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="font-serif text-xl font-medium text-ink-primary">
+                        {release.version} — {release.title}
+                      </h3>
+                      <span
+                        className={cn(
+                          'tabular text-xs font-medium',
+                          release.highlight ? 'text-accent' : 'text-ink-muted'
+                        )}
+                      >
+                        {release.badge}
+                      </span>
+                    </div>
+                    <ul className="mt-4 list-disc space-y-2 ps-5 text-sm leading-relaxed text-ink-secondary">
+                      {release.items.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </article>
+                ))}
+              </div>
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </div>
     </section>
   );
 }

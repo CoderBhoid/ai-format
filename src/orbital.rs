@@ -6,6 +6,8 @@ use std::path::Path;
 
 pub const MAGIC_V3: &[u8; 4] = b"AIF\x03";
 pub const MAGIC_V4: &[u8; 4] = b"AIF\x04";
+pub const MAGIC_V45: &[u8; 4] = b"AIF\x45";
+pub const FORMAT_VERSION_V45: u16 = 0x0405;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OrbitalRing {
@@ -80,6 +82,9 @@ pub enum AifError {
     Integrity(String),
     NotFound(String),
     Format(String),
+    ImmutableTrueVacuum(String),
+    ReadOnlyLocked(String),
+    ConfirmationRequired(String),
 }
 
 impl std::fmt::Display for AifError {
@@ -90,6 +95,9 @@ impl std::fmt::Display for AifError {
             AifError::Integrity(s) => write!(f, "Integrity Error: {}", s),
             AifError::NotFound(s) => write!(f, "Not Found: {}", s),
             AifError::Format(s) => write!(f, "Format Error: {}", s),
+            AifError::ImmutableTrueVacuum(s) => write!(f, "Immutable TrueVacuum Guard: {}", s),
+            AifError::ReadOnlyLocked(s) => write!(f, "Read-Only Lock Guard: {}", s),
+            AifError::ConfirmationRequired(s) => write!(f, "Confirmation Required: {}", s),
         }
     }
 }
@@ -128,6 +136,73 @@ pub fn deep_summary(text: &str) -> String {
     } else {
         format!("[INT2 Deep Summary]: {}...", &trimmed[..max_len])
     }
+}
+
+/// Default bit depth associated with a classic 3-ring classification.
+pub fn default_bits_for_ring(ring: OrbitalRing) -> u8 {
+    match ring {
+        OrbitalRing::Int16Core => 16,
+        OrbitalRing::Int8Ring => 8,
+        OrbitalRing::Int2Crust => 2,
+    }
+}
+
+/// Maps any custom bit depth (`1..=16`) to its compatible `OrbitalRing` bucket.
+pub fn ring_from_bits(bits: u8) -> OrbitalRing {
+    let b = bits.clamp(1, 16);
+    if b >= 12 {
+        OrbitalRing::Int16Core
+    } else if b >= 4 {
+        OrbitalRing::Int8Ring
+    } else {
+        OrbitalRing::Int2Crust
+    }
+}
+
+/// Picks the closest configured custom tier bit-depth for an importance score in `0.0..=1.0`.
+pub fn pick_tier_bits_for_importance(importance: f64, custom_tiers: &[u8]) -> u8 {
+    let mut tiers: Vec<u8> = custom_tiers.iter().map(|b| (*b).clamp(1, 16)).collect();
+    tiers.sort_unstable_by(|a, b| b.cmp(a));
+    tiers.dedup();
+    if tiers.is_empty() {
+        return default_bits_for_ring(OrbitalRing::from_importance(importance));
+    }
+    if tiers.len() == 1 {
+        return tiers[0];
+    }
+    let clamped = importance.clamp(0.0, 1.0);
+    // Map high importance (1.0) -> index 0 (highest bits), low importance (0.0) -> last index (lowest bits)
+    let idx = ((1.0 - clamped) * (tiers.len() - 1) as f64).round() as usize;
+    tiers[idx.min(tiers.len() - 1)]
+}
+
+/// Compresses text cleanly for any user-selected bit depth (`1..=16`), including custom tiers
+/// like `int4`, `int5`, `int6`, `int8`, `int12`, or `int16`.
+pub fn quantize_text_for_bits(text: &str, bits: u8) -> String {
+    let b = bits.clamp(1, 16);
+    if b >= 12 {
+        return text.to_string();
+    }
+    if b >= 7 {
+        return prune_helper_words(text);
+    }
+    if b >= 4 {
+        let pruned = prune_helper_words(text);
+        let words: Vec<&str> = pruned.split_whitespace().collect();
+        if words.len() <= 8 {
+            return pruned;
+        }
+        // Keep ~40% of pruned words at int4, ~55% at int5, ~70% at int6
+        let keep_ratio = match b {
+            4 => 0.40,
+            5 => 0.55,
+            _ => 0.70,
+        };
+        let keep = ((words.len() as f64) * keep_ratio).ceil().max(6.0) as usize;
+        let kept = words.into_iter().take(keep).collect::<Vec<_>>().join(" ");
+        return format!("[INT{}] {}", b, kept);
+    }
+    deep_summary(text)
 }
 
 /// Partial Envelope Unpacking: seeks directly to block_offset in payload

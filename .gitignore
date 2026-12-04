@@ -14,11 +14,15 @@ Thumbs.db
 
 # Project local caches
 .ai/
+.aif/
 checkpoints/
 keys/
 *.ai
 mock_v3_test_conversation/
 optimizer_test.ai
+
+# Local desktop app (Rust + Tauri/GPUI)
+crates/aif-desktop/
 
 # Website dependencies and build files
 website/node_modules/

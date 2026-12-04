@@ -1,94 +1,151 @@
-import { Container, Eyebrow, Icon } from "./ui";
+import React from 'react';
+import { ArrowRight, ArrowUpRight, Sparkles, Terminal } from 'lucide-react';
+import { AsciiExplodingStar } from './AsciiExplodingStar';
+import { AGENT_PROMPT } from './DocPortal';
+import { BlurTextReveal, CopyButton, SmoothReveal } from './ui';
 
-function Pipeline() {
-  const tiers = [
-    { tag: "INT16_CORE", note: "Red Core (>=0.70)", w: "w-[40%]" },
-    { tag: "INT8_RING", note: "Pruned (0.30-0.69)", w: "w-[24%]" },
-    { tag: "INT2_CRUST", note: "Gist Summary (<0.30)", w: "w-[12%]" },
-  ];
-  return (
-    <div className="card w-full max-w-2xl p-4 sm:p-5">
-      <div className="mb-3 flex items-center justify-between">
-        <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-neutral-500">
-          AIF V4 Orbital Gravity Rings
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-[11px] text-neutral-400">
-          <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-coral" />
-          ChaCha20 · HMAC-SHA256 · Sub-ms Seek
-        </span>
-      </div>
-
-      <div className="flex items-end gap-2 sm:gap-3">
-        {tiers.map((t) => (
-          <div key={t.tag} className="flex flex-1 flex-col items-center gap-2">
-            <div className="flex h-16 w-full items-end justify-center overflow-hidden rounded-md border border-white/8 bg-ink sm:h-20">
-              <div className={`flow-line h-full ${t.w} rounded-sm bg-coral/25`} />
-            </div>
-            <div className="text-center">
-              <div className="font-mono text-[11px] text-neutral-200 sm:text-xs">
-                {t.tag}
-              </div>
-              <div className="text-[10px] text-neutral-500">{t.note}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+interface HeroProps {
+  onNavigate: (to: string) => void;
 }
 
-export default function Hero() {
+const INSTALL_CMD = 'curl -fsSL https://ai.sednium.com/install.sh | sh';
+
+export function Hero({ onNavigate }: HeroProps) {
+  const handleNav = (e: React.MouseEvent<HTMLAnchorElement>, to: string) => {
+    e.preventDefault();
+    onNavigate(to);
+  };
+
   return (
-    <section id="top" className="relative overflow-hidden pt-32 pb-20 sm:pt-40 sm:pb-28">
-      {/* background layers */}
-      <div className="pointer-events-none absolute inset-0 bg-grid [mask-image:radial-gradient(70%_60%_at_50%_0%,#000_30%,transparent_80%)]" />
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[520px] bg-[radial-gradient(60%_70%_at_50%_0%,rgba(249,92,75,0.16),transparent_70%)]" />
-      <div className="pointer-events-none absolute left-1/2 top-24 h-px w-2/3 -translate-x-1/2 bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-
-      <Container className="relative flex flex-col items-center text-center">
-        <a 
-          href="https://github.com/CoderBhoid/ai-format"
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-2 rounded-full border border-coral/30 bg-coral/5 px-4 py-1.5 text-xs font-mono tracking-wide text-coral hover:border-coral transition-colors mb-6"
-        >
-          <Icon name="github" className="h-4 w-4" />
-          GitHub
-        </a>
-
-        <h1 className="mt-6 max-w-5xl text-balance text-4xl leading-[1.05] tracking-tight text-white sm:text-6xl lg:text-7xl hero-text-shift">
-          <span className="font-display-serif italic font-normal mr-2">Deterministic,</span>
-          <span className="font-display-sans font-extrabold">local-first version control</span>
-          <span className="block font-display-sans font-extrabold text-coral mt-2">state checkpoints for LLMs &amp; agents.</span>
-        </h1>
-
-        <p className="mt-6 max-w-2xl text-pretty text-base leading-relaxed text-neutral-400 sm:text-lg">
-          The <span className="font-mono text-neutral-200">.ai</span> format provides
-          deterministic, model-agnostic, local-first state checkpoints for LLMs and autonomous agents.
-          Resume work instantly without context window exhaustion or re-running expensive initialization loops.
-        </p>
-
-        <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
-          <a href="#timeline" className="btn btn-primary w-full sm:w-auto">
-            Explore the decay model
-            <Icon name="arrow" className="h-4 w-4" />
-          </a>
-          <a href="#docs" className="btn btn-ghost w-full sm:w-auto">
-            Documentation preview
-          </a>
+    <section
+      aria-labelledby="hero-heading"
+      className="relative overflow-hidden border-b border-border-subtle bg-[#090808] pt-16 pb-14 sm:pt-20 sm:pb-16"
+    >
+      {/* Animated ASCII exploding-star logo sits at the TOP across mobile and desktop */}
+      <div className="flex flex-col">
+        {/* Animated ASCII Exploding Star (exact AIF logo) */}
+        <div className="relative mx-auto mb-3 w-full max-w-3xl px-2 sm:mb-4 sm:px-6 lg:px-8">
+          <div className="relative h-[220px] w-full overflow-hidden sm:h-[260px] md:h-[290px] lg:h-[310px]">
+            <AsciiExplodingStar className="h-full w-full cursor-pointer" />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse 92% 90% at 50% 50%, transparent 66%, #090808 100%)',
+              }}
+            />
+          </div>
         </div>
 
+        {/* Centered header text with smooth word-by-word blur-reveal */}
+        <div className="relative z-10 mx-auto flex w-full min-w-0 max-w-3xl flex-col items-center px-4 text-center sm:px-6 lg:px-8">
+          <BlurTextReveal
+            as="h1"
+            id="hero-heading"
+            immediate
+            delay={0.08}
+            stagger={0.085}
+            text="Persistent, encrypted memory for any AI"
+            className="w-full font-serif text-[2rem] font-medium leading-[1.1] tracking-[-0.025em] text-ink-primary sm:text-6xl"
+          />
 
+          <BlurTextReveal
+            as="p"
+            immediate
+            delay={0.38}
+            stagger={0.028}
+            text="One private, encrypted file on your computer that helps any AI remember your project, track history, test ideas safely, and stay organized—completely offline and free."
+            className="mx-auto mt-4 w-full max-w-[54ch] text-base leading-[1.6] text-ink-secondary sm:mt-5 sm:text-lg"
+          />
 
-        <div className="mt-14 w-full flex justify-center">
-          <Pipeline />
+          <SmoothReveal immediate delay={0.30} className="w-full">
+            <div className="mt-7 flex flex-wrap items-center justify-center gap-3 sm:mt-8">
+              <a
+                href="/#docs"
+                onClick={(e) => handleNav(e, '/#docs')}
+                className="group press-scale hover-lift cta-glow inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-accent ps-5 pe-4 py-2.5 text-sm font-semibold text-ink-on-accent hover:bg-accent-hover"
+              >
+                <span>Get started</span>
+                <ArrowRight
+                  className="h-4 w-4 transition-transform duration-200 ease-out group-hover:translate-x-1"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+              </a>
+
+              <a
+                href="https://github.com/CoderBhoid/ai-format"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group press-scale hover-lift inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-strong bg-surface-inset px-5 py-2.5 text-sm font-medium text-ink-primary hover:border-accent/55 hover:bg-surface-card"
+              >
+                <span>View on GitHub</span>
+                <ArrowUpRight
+                  className="h-4 w-4 transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </a>
+            </div>
+          </SmoothReveal>
+
+          <SmoothReveal immediate delay={0.38} className="mt-6 w-full min-w-0 max-w-xl sm:mt-7">
+            <div className="w-full rounded-xl border border-border-subtle bg-surface-inset p-1.5 transition-[border-color,box-shadow] duration-200 hover:border-border-strong hover:shadow-[0_12px_32px_-18px_rgba(249,92,75,0.4)]">
+              <div className="flex w-full min-w-0 items-center justify-between gap-2 rounded-lg bg-surface-card/85 ps-3 pe-2 py-1.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5 text-start">
+                  <Terminal
+                    className="h-4 w-4 shrink-0 text-accent"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <code className="block min-w-0 flex-1 truncate text-xs text-ink-secondary sm:text-[13px]">
+                    {INSTALL_CMD}
+                  </code>
+                </div>
+                <CopyButton
+                  text={INSTALL_CMD}
+                  label="Copy"
+                  copiedLabel="Copied"
+                  className="shrink-0"
+                />
+              </div>
+            </div>
+
+            <p className="mt-3 mb-2 text-xs text-ink-muted">
+              or prompt this to your agent
+            </p>
+
+            {/* Alternative: Prompt your agent one-liner mimicking the curl box (copies full unmodified AGENT_PROMPT) */}
+            <div
+              data-testid="hero-agent-prompt-bar"
+              className="w-full rounded-xl border border-border-subtle bg-surface-inset p-1.5 transition-[border-color,box-shadow] duration-200 hover:border-border-strong hover:shadow-[0_12px_32px_-18px_rgba(249,92,75,0.4)]"
+            >
+              <div className="flex w-full min-w-0 items-center justify-between gap-2 rounded-lg bg-surface-card/85 ps-3 pe-2 py-1.5">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5 text-start">
+                  <Sparkles
+                    className="h-4 w-4 shrink-0 text-accent"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <code
+                    title="Copies the full AIF setup prompt for your AI agent"
+                    className="block min-w-0 flex-1 truncate text-xs text-ink-secondary sm:text-[13px]"
+                  >
+                    {AGENT_PROMPT.replace(/\s+/g, ' ').trim()}
+                  </code>
+                </div>
+                <CopyButton
+                  text={AGENT_PROMPT}
+                  label="Copy"
+                  copiedLabel="Copied"
+                  className="shrink-0"
+                />
+              </div>
+            </div>
+          </SmoothReveal>
         </div>
-
-        <p className="mt-8 font-mono text-xs text-neutral-600">
-          deploying at{" "}
-          <span className="text-neutral-400">ai.sednium.com</span>
-        </p>
-      </Container>
+      </div>
     </section>
   );
 }

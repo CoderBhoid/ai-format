@@ -1,100 +1,99 @@
-import { Container, Eyebrow, Icon, Reveal, ScrollWordReveal } from "./ui";
+import {
+  Flame,
+  GitBranch,
+  HardDrive,
+  Lock,
+  Network,
+  TerminalSquare,
+} from 'lucide-react';
+import { BlurTextReveal, SectionOverline, SmoothReveal } from './ui';
 
-const BENEFITS: {
-  icon: string;
-  title: string;
-  desc: string;
-}[] = [
+const CAPABILITIES = [
   {
-    icon: "bolt",
-    title: "Instant resumption",
-    desc: "Load entire histories in a single pass, skipping slow input-prefill computation entirely.",
+    icon: GitBranch,
+    title: 'Saved history you can undo',
+    description:
+      'Every save records what your AI learned and what files changed, so you can look back, branch off, or undo mistakes anytime.',
   },
   {
-    icon: "shield",
-    title: "Cryptographic security",
-    desc: "ChaCha20 streaming AEAD and HMAC-SHA256 with 0600 file permissions prevent tampering.",
+    icon: Lock,
+    title: 'Keep forever or lock read-only',
+    description:
+      'Pin rules with aif tv so they never fade while your AI can still update them—or make them strictly read-only with aif --locked and aif tv --locked.',
   },
   {
-    icon: "clock",
-    title: "Orbital gravity rings",
-    desc: "Self-evaluated attention scores partition memories into Red Core, Middle Ring, and Outer Crust.",
+    icon: Flame,
+    title: 'Focused helper agents (/larp)',
+    description:
+      'Spin up a 24-hour helper agent with hand-picked context for one tiny job—like an adversarial code review—then keep what works or let it expire.',
   },
   {
-    icon: "hub",
-    title: "Cross-project bridge",
-    desc: "Seek directly to core architectural decisions in neighboring repositories in under 1 millisecond.",
+    icon: HardDrive,
+    title: 'Clean project folders & custom levels',
+    description:
+      'Chats live inside .aif/projects/<name>/ sorted into tv, int16, int8, and int2 folders—or any custom detail level you pick like int4, int5, or int6—while code changes stay tiny in .aif/objects/.',
   },
   {
-    icon: "checkpoint",
-    title: "Interrupt protection",
-    desc: "Flushes in-flight working state to INT16_CORE on sudden SIGINT or terminal pauses.",
+    icon: Network,
+    title: 'Share notes across projects',
+    description:
+      'Link specific notes between folders with read-only keys so projects share rules without leaking private details.',
   },
   {
-    icon: "key",
-    title: "Single-key binding",
-    desc: "Deterministic 256-bit AEAD key per project and model stored in restricted local keychains.",
-  },
-  {
-    icon: "gem",
-    title: "Stop-word pruning",
-    desc: "Middle ring prunes routine helper words automatically to save prompt context window tokens.",
-  },
-  {
-    icon: "compress",
-    title: "Sub-millisecond seek",
-    desc: "Partial envelope unpacking reads and authenticates requested blocks without loading entire archives.",
+    icon: TerminalSquare,
+    title: 'Simple terminal screen',
+    description:
+      'Run aif in your terminal to browse saved notes, inspect file changes, merge tests, and run quick commands without memorizing flags.',
   },
 ];
 
-function BenefitCard({
-  icon,
-  title,
-  desc,
-  index,
-}: {
-  icon: string;
-  title: string;
-  desc: string;
-  index: number;
-}) {
+export function Benefits() {
   return (
-    <Reveal delay={(index % 4) * 80} className="h-full">
-      <div className="group relative h-full overflow-hidden rounded-xl border border-white/8 bg-panel p-6 transition-all duration-300 hover:-translate-y-1 hover:border-coral/40 hover:bg-panel-2 sm:p-7">
-        <div className="pointer-events-none absolute -right-12 -top-12 h-28 w-28 rounded-full bg-coral/0 blur-2xl transition-colors duration-300 group-hover:bg-coral/10" />
-        <div className="mb-5 inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/10 bg-ink text-neutral-300 transition-colors duration-300 group-hover:border-coral/40 group-hover:text-coral">
-          <Icon name={icon} className="h-5 w-5" />
-        </div>
-        <h3 className="text-base font-semibold text-white">{title}</h3>
-        <p className="mt-2 text-sm leading-relaxed text-neutral-400">{desc}</p>
-      </div>
-    </Reveal>
-  );
-}
-
-export default function Benefits() {
-  return (
-    <section id="benefits" className="relative py-20 sm:py-28">
-      <Container>
-        <Reveal className="max-w-2xl">
-          <Eyebrow>why .ai</Eyebrow>
-          <ScrollWordReveal
+    <section
+      id="overview"
+      aria-labelledby="overview-heading"
+      className="border-b border-border-subtle py-20 sm:py-24"
+    >
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="max-w-2xl">
+          <SmoothReveal>
+            <SectionOverline>01. Why AIF</SectionOverline>
+          </SmoothReveal>
+          <BlurTextReveal
             as="h2"
-            text="Deterministic, model-agnostic, local-first version control."
-            className="mt-5 text-3xl font-bold tracking-tight text-white sm:text-4xl font-display-sans"
+            id="overview-heading"
+            text="A cleaner replacement for messy notes"
+            className="mt-3 font-serif text-3xl font-medium leading-[1.18] tracking-[-0.02em] text-ink-primary sm:text-4xl"
           />
-          <ScrollWordReveal
-            text="Eight core capabilities that deliver deterministic state checkpoints for LLMs and agents—from sub-millisecond bridge seeks to zero-token git checkpoints."
-            className="mt-4 text-base leading-relaxed text-neutral-400"
+          <BlurTextReveal
+            as="p"
+            delay={0.18}
+            text="Plain text notes pile up until your AI gets confused by old info. AIF keeps key facts sharp, shrinks old chatter automatically, and encrypts everything on your device."
+            className="mt-4 text-base leading-relaxed text-ink-secondary"
           />
-        </Reveal>
-
-        <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-4">
-          {BENEFITS.map((b, i) => (
-            <BenefitCard key={b.title} index={i} {...b} />
-          ))}
         </div>
-      </Container>
+
+        <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {CAPABILITIES.map((item, idx) => {
+            const Icon = item.icon;
+            return (
+              <SmoothReveal key={item.title} delay={0.05 * idx} className="flex">
+                <article className="group surface-elevated card-interactive flex w-full flex-col rounded-2xl p-6">
+                  <div className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-border-subtle bg-surface-inset text-accent transition-all duration-200 ease-out group-hover:scale-105 group-hover:border-accent/45 group-hover:bg-accent/12">
+                    <Icon className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+                  </div>
+                  <h3 className="mt-5 text-base font-semibold tracking-[-0.01em] text-ink-primary transition-colors duration-200 group-hover:text-accent-hover">
+                    {item.title}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-ink-muted transition-colors duration-200 group-hover:text-ink-secondary">
+                    {item.description}
+                  </p>
+                </article>
+              </SmoothReveal>
+            );
+          })}
+        </div>
+      </div>
     </section>
   );
 }

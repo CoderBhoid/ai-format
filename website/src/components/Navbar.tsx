@@ -1,137 +1,165 @@
-import { useEffect, useState } from "react";
-import { Container, Icon, cn } from "./ui";
+import React, { useEffect, useState } from 'react';
+import { Menu, X } from 'lucide-react';
+import { AppRoute } from '../utils/router';
+import { cn } from '../utils/cn';
 
-const LINKS = [
-  { label: "Benefits", href: "#benefits" },
-  { label: "Decay Timeline", href: "#timeline" },
-  { label: "Procedures", href: "#procedures" },
-  { label: "Documentation", href: "#docs" },
-];
-
-function Brand() {
-  return (
-    <a href="#top" className="flex items-center gap-3 group">
-      <img
-        src="/icon.png"
-        alt="ai-format logo"
-        className="h-8 w-8 object-contain rounded-lg border border-coral/20 group-hover:border-coral/50 transition-colors"
-      />
-      <span className="hidden text-lg tracking-tight text-neutral-100 sm:block">
-        <span className="font-display-serif italic text-coral mr-0.5">ai</span>
-        <span className="font-display-sans font-medium text-neutral-200">-format</span>
-      </span>
-    </a>
-  );
+interface NavbarProps {
+  route: AppRoute;
+  onNavigate: (to: string) => void;
 }
 
-export default function Navbar() {
+const NAV_ITEMS = [
+  { label: 'Why AIF', href: '/#overview' },
+  { label: 'Compare', href: '/#comparison' },
+  { label: 'Levels', href: '/#physics' },
+  { label: 'Docs', href: '/#docs' },
+  { label: 'Privacy', href: '/privacy' },
+];
+
+export function Navbar({ route, onNavigate }: NavbarProps) {
   const [scrolled, setScrolled] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12);
+    const onScroll = () => setScrolled(window.scrollY > 16);
     onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
+
+  const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
+    e.preventDefault();
+    setMobileOpen(false);
+    onNavigate(href);
+  };
 
   return (
     <header
       className={cn(
-        "fixed inset-x-0 top-0 z-50 transition-all duration-300",
-        "backdrop-blur-[12px] [backdrop-filter:blur(12px)_saturate(140%)] [-webkit-backdrop-filter:blur(12px)_saturate(140%)]",
-        scrolled
-          ? "bg-[rgba(23,22,22,0.78)] border-b border-white/10 shadow-lg shadow-black/30"
-          : "bg-transparent border-b border-transparent"
+        'fixed inset-x-0 top-0 z-50 border-b transition-[background-color,border-color] duration-200 ease-out',
+        scrolled || mobileOpen
+          ? 'border-border-subtle bg-canvas/95 backdrop-blur-md'
+          : 'border-transparent bg-canvas/70 backdrop-blur-sm'
       )}
     >
-      <Container className="flex h-16 items-center justify-between">
-        <Brand />
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        {/* Zone 1: Brand mark */}
+        <a
+          href="/"
+          onClick={(e) => handleLinkClick(e, '/')}
+          className="group inline-flex min-h-[40px] items-center gap-2.5 text-ink-primary transition-colors duration-200 hover:text-ink-primary"
+          aria-label="AIF home"
+        >
+          <img
+            src="/icon.png"
+            alt=""
+            aria-hidden="true"
+            width={28}
+            height={28}
+            className="h-7 w-7 rounded-md object-contain transition-transform duration-200 ease-out group-hover:scale-110"
+          />
+          <span className="font-serif text-lg font-medium tracking-[-0.02em] transition-colors duration-200 group-hover:text-accent-hover">
+            AIF
+          </span>
+          <span className="font-mono text-xs text-ink-muted transition-colors duration-200 group-hover:text-ink-secondary">
+            v4.5
+          </span>
+        </a>
 
-        <nav className="hidden items-center gap-1 md:flex">
-          {LINKS.map((l) => (
-            <a
-              key={l.href}
-              href={l.href}
-              className="rounded-full px-3.5 py-2 text-sm text-neutral-400 transition-colors hover:bg-white/5 hover:text-white"
-            >
-              {l.label}
-            </a>
-          ))}
+        {/* Zone 2: Primary navigation */}
+        <nav aria-label="Primary" className="hidden md:flex items-center gap-6">
+          {NAV_ITEMS.map((item) => {
+            const isActive =
+              (item.href === '/privacy' && route.kind === 'privacy') ||
+              (item.href.startsWith('/#') &&
+                route.kind === 'home' &&
+                route.section === item.href.slice(2));
+            return (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={(e) => handleLinkClick(e, item.href)}
+                aria-current={isActive ? 'page' : undefined}
+                className={cn(
+                  'nav-link-hover whitespace-nowrap py-1 text-sm font-medium',
+                  isActive ? 'text-ink-primary' : 'text-ink-muted hover:text-ink-primary'
+                )}
+              >
+                {item.label}
+              </a>
+            );
+          })}
         </nav>
 
-        <div className="flex items-center gap-2">
+        {/* Zone 3: Single primary CTA + mobile drawer toggle */}
+        <div className="flex items-center gap-3">
           <a
-            href="https://sednium.com"
-            target="_blank"
-            rel="noreferrer"
-            className="btn btn-ghost hidden h-10 !min-h-0 px-4 text-sm sm:inline-flex"
+            href="/#docs"
+            onClick={(e) => handleLinkClick(e, '/#docs')}
+            className="press-scale hover-lift cta-glow hidden sm:inline-flex min-h-[38px] items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-ink-on-accent hover:bg-accent-hover"
           >
-            Our Website
-            <Icon name="arrow" className="h-4 w-4" />
+            Get started
           </a>
+
           <button
             type="button"
-            aria-label="Toggle menu"
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-            className="grid h-10 w-10 place-items-center rounded-lg border border-white/10 bg-panel text-neutral-200 md:hidden"
+            onClick={() => setMobileOpen((prev) => !prev)}
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-navigation"
+            aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+            className="press-scale inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border-subtle bg-surface-card text-ink-primary hover:border-border-strong md:hidden cursor-pointer"
           >
-            <div className="space-y-1.5">
-              <span
-                className={cn(
-                  "block h-0.5 w-5 bg-current transition-transform duration-300",
-                  open && "translate-y-2 rotate-45"
-                )}
-              />
-              <span
-                className={cn(
-                  "block h-0.5 w-5 bg-current transition-opacity duration-300",
-                  open && "opacity-0"
-                )}
-              />
-              <span
-                className={cn(
-                  "block h-0.5 w-5 bg-current transition-transform duration-300",
-                  open && "-translate-y-2 -rotate-45"
-                )}
-              />
-            </div>
+            {mobileOpen ? (
+              <X className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <Menu className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+            )}
           </button>
         </div>
-      </Container>
-
-      {/* Mobile menu - own glass layer so overflow:hidden doesn't clip backdrop-filter */}
-      <div
-        className={cn(
-          "border-t border-white/5 transition-[max-height,opacity] duration-300 md:hidden",
-          "bg-[rgba(23,22,22,0.88)] [backdrop-filter:blur(12px)_saturate(140%)] [-webkit-backdrop-filter:blur(12px)_saturate(140%)]",
-          open ? "max-h-96 opacity-100" : "max-h-0 opacity-0 overflow-hidden"
-        )}
-      >
-        <Container className="flex flex-col gap-1 py-4">
-          {LINKS.map((l) => (
-            <a
-              key={l.href}
-              href={l.href}
-              onClick={() => setOpen(false)}
-              className="mobile-link rounded-lg px-4 py-3 text-base text-neutral-300 transition-colors hover:bg-white/5 hover:text-white"
-            >
-              {l.label}
-            </a>
-          ))}
-          <a
-            href="https://sednium.com"
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => setOpen(false)}
-            className="btn btn-primary mt-2 w-full"
-          >
-            Our Website
-            <Icon name="arrow" className="h-4 w-4" />
-          </a>
-        </Container>
       </div>
+
+      {/* Mobile navigation panel with overscroll containment */}
+      {mobileOpen && (
+        <nav
+          id="mobile-navigation"
+          aria-label="Mobile navigation"
+          className="max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-border-subtle bg-canvas px-4 py-4 md:hidden"
+        >
+          <ul className="flex flex-col gap-1">
+            {NAV_ITEMS.map((item) => (
+              <li key={item.href}>
+                <a
+                  href={item.href}
+                  onClick={(e) => handleLinkClick(e, item.href)}
+                  className="flex min-h-[44px] items-center rounded-lg px-3 text-base font-medium text-ink-secondary hover:bg-surface-card hover:text-ink-primary"
+                >
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-4 border-t border-border-subtle pt-4">
+            <a
+              href="/#docs"
+              onClick={(e) => handleLinkClick(e, '/#docs')}
+              className="press-scale flex min-h-[44px] w-full items-center justify-center rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-ink-on-accent hover:bg-accent-hover"
+            >
+              Get started
+            </a>
+          </div>
+        </nav>
+      )}
     </header>
   );
 }

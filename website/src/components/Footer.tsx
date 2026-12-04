@@ -1,128 +1,211 @@
-import { Container, Icon, Reveal } from "./ui";
+import React from 'react';
+import { ArrowUpRight } from 'lucide-react';
 
-const NETWORK = [
-  {
-    label: "Our Website",
-    value: "sednium.com",
-    href: "https://sednium.com",
-    icon: "sednium",
-  },
-  {
-    label: "Developer profile",
-    value: "github.com/CoderBhoid",
-    href: "https://github.com/CoderBhoid",
-    icon: "github",
-  },
-  {
-    label: "Contact",
-    value: "bhoid@sednium.com",
-    href: "mailto:bhoid@sednium.com",
-    icon: "mail",
-  },
-];
+interface FooterProps {
+  onNavigate: (to: string) => void;
+}
 
-export default function Footer() {
+export function Footer({ onNavigate }: FooterProps) {
+  const handleNav = (e: React.MouseEvent<HTMLAnchorElement>, to: string) => {
+    e.preventDefault();
+    onNavigate(to);
+  };
+
   return (
-    <footer className="relative overflow-hidden border-t border-white/10 bg-ink">
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-coral/40 to-transparent" />
-      <div className="pointer-events-none absolute -bottom-40 left-1/2 h-80 w-[40rem] -translate-x-1/2 rounded-full bg-coral/5 blur-3xl" />
-
-      <Container className="relative py-16 sm:py-20">
-        {/* CTA band */}
-        <Reveal>
-          <div className="flex flex-col items-start justify-between gap-8 border-b border-white/8 pb-12 lg:flex-row lg:items-center">
-            <div className="max-w-lg">
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center gap-3">
-                  <span className="grid h-9 w-9 place-items-center rounded-lg border border-coral/40 bg-panel font-mono text-sm font-semibold text-coral">
-                    .ai
-                  </span>
-                  <span className="text-lg tracking-tight text-white">
-                    <span className="font-display-serif italic text-coral mr-0.5">ai</span>
-                    <span className="font-display-sans font-medium text-neutral-200">-format</span>
-                  </span>
-                </div>
-                <div className="flex items-center gap-2.5 mt-2 bg-white/2 border border-white/5 rounded-lg px-3 py-1.5 w-fit">
-                  <img src="/sednium.png" alt="Sednium logo" className="h-6 w-auto object-contain" />
-                  <span className="text-xs font-mono uppercase tracking-wider text-neutral-400">
-                    A Project by Sednium
-                  </span>
-                </div>
-              </div>
-              <p className="mt-4 text-sm leading-relaxed text-neutral-400">
-                Deterministic, model-agnostic, local-first version control and state checkpoints for LLMs and autonomous agents.
-              </p>
-              <p className="mt-3 font-mono text-xs text-neutral-500">
-                deploying at{" "}
-                <span className="text-neutral-300">ai.sednium.com</span>
-              </p>
-            </div>
-
-            <a href="#top" className="btn btn-primary w-full sm:w-auto lg:w-auto">
-              Back to top
-              <Icon name="arrow" className="h-4 w-4 -rotate-90" />
+    <footer
+      aria-label="Site footer"
+      className="border-t border-border-subtle bg-surface-inset"
+    >
+      <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
+          {/* Brand summary */}
+          <div className="md:col-span-5">
+            <a
+              href="/"
+              onClick={(e) => handleNav(e, '/')}
+              className="group inline-flex items-center gap-2.5 text-ink-primary transition-colors duration-200 hover:text-accent-hover"
+            >
+              <img
+                src="/icon.png"
+                alt=""
+                aria-hidden="true"
+                width={26}
+                height={26}
+                className="h-6 w-6 rounded object-contain transition-transform duration-200 ease-out group-hover:scale-110"
+              />
+              <span className="font-serif text-lg font-medium tracking-[-0.02em]">
+                AIF by Sednium Technologies
+              </span>
             </a>
-          </div>
-        </Reveal>
 
-        {/* network links */}
-        <Reveal delay={100}>
-          <div className="mt-12">
-            <div className="font-mono text-[11px] uppercase tracking-[0.22em] text-neutral-500">
-              Official network
-            </div>
-            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
-              {NETWORK.map((n) => (
+            <p className="mt-4 max-w-[44ch] text-sm leading-relaxed text-ink-muted">
+              Private, encrypted memory and history for any AI (
+              <code className="text-ink-secondary">.ai</code> v4.5). Free, open source
+              under the MIT License, and built to run fast on everyday computers.
+            </p>
+
+            <p className="mt-4 text-sm text-ink-muted">
+              Contact:{' '}
+              <a
+                href="mailto:support@sednium.com"
+                className="link-editorial text-sm text-ink-secondary"
+              >
+                support@sednium.com
+              </a>
+            </p>
+          </div>
+
+          {/* Documentation links */}
+          <div className="md:col-span-2">
+            <h2 className="text-xs font-semibold text-ink-primary">
+              Guides
+            </h2>
+            <ul className="mt-4 space-y-2.5 text-sm text-ink-muted">
+              <li>
                 <a
-                  key={n.label}
-                  href={n.href}
-                  target={n.href.startsWith("http") ? "_blank" : undefined}
-                  rel="noreferrer"
-                  className="group flex items-center gap-4 rounded-xl border border-white/8 bg-panel p-5 transition-all duration-300 hover:-translate-y-0.5 hover:border-coral/40 hover:bg-panel-2"
+                  href="/#overview"
+                  onClick={(e) => handleNav(e, '/#overview')}
+                  className="hover:text-ink-primary transition-colors duration-150"
                 >
-                  <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-ink text-neutral-300 transition-colors group-hover:border-coral/40 group-hover:text-coral">
-                    {n.icon === "sednium" ? (
-                      <img src="/sednium.png" alt="Sednium logo" className="h-6 w-auto object-contain" />
-                    ) : (
-                      <Icon name={n.icon} className="h-5 w-5" />
-                    )}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-xs text-neutral-500">
-                      {n.label}
-                    </span>
-                    <span className="block truncate text-sm font-medium text-neutral-100">
-                      {n.value}
-                    </span>
-                  </span>
-                  <Icon
-                    name="arrow"
-                    className="ml-auto h-4 w-4 text-neutral-600 transition-all duration-300 group-hover:translate-x-0.5 group-hover:text-coral"
+                  Why AIF
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/#comparison"
+                  onClick={(e) => handleNav(e, '/#comparison')}
+                  className="hover:text-ink-primary transition-colors duration-150"
+                >
+                  Comparison
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/#physics"
+                  onClick={(e) => handleNav(e, '/#physics')}
+                  className="hover:text-ink-primary transition-colors duration-150"
+                >
+                  Memory levels
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/#docs"
+                  onClick={(e) => handleNav(e, '/#docs')}
+                  className="hover:text-ink-primary transition-colors duration-150"
+                >
+                  Docs &amp; CLI
+                </a>
+              </li>
+            </ul>
+          </div>
+
+          {/* Official links */}
+          <div className="md:col-span-3">
+            <h2 className="text-xs font-semibold text-ink-primary">
+              Links
+            </h2>
+            <ul className="mt-4 space-y-2.5 text-sm text-ink-muted">
+              <li>
+                <a
+                  href="https://sednium.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group inline-flex items-center gap-1 hover:text-ink-primary transition-colors duration-150"
+                >
+                  <span>Sednium Technologies</span>
+                  <ArrowUpRight
+                    className="h-3.5 w-3.5 transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
                   />
                 </a>
-              ))}
-            </div>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/CoderBhoid/ai-format"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group inline-flex items-center gap-1 hover:text-ink-primary transition-colors duration-150"
+                >
+                  <span>GitHub repository</span>
+                  <ArrowUpRight
+                    className="h-3.5 w-3.5 transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </a>
+              </li>
+              <li>
+                <a
+                  href="https://github.com/CoderBhoid/ai-format/releases"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group inline-flex items-center gap-1 hover:text-ink-primary transition-colors duration-150"
+                >
+                  <span>Downloads</span>
+                  <ArrowUpRight
+                    className="h-3.5 w-3.5 transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                </a>
+              </li>
+            </ul>
           </div>
-        </Reveal>
 
-        {/* bottom bar */}
-        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/8 pt-8 sm:flex-row">
-          <p className="text-xs text-neutral-500 font-display-sans">
-            © {new Date().getFullYear()} Sednium | Deterministic Version Control for LLMs &amp; Agents
-          </p>
-          <p className="text-xs text-neutral-600 font-display-sans">
-            Built with ❤️ by{" "}
-            <a
-              href="https://github.com/CoderBhoid"
-              target="_blank"
-              rel="noreferrer"
-              className="text-neutral-400 hover:text-coral transition-colors"
-            >
-              Bhoid
-            </a>
-          </p>
+          {/* Legal */}
+          <div className="md:col-span-2">
+            <h2 className="text-xs font-semibold text-ink-primary">
+              Legal
+            </h2>
+            <ul className="mt-4 space-y-2.5 text-sm text-ink-muted">
+              <li>
+                <a
+                  href="/privacy"
+                  onClick={(e) => handleNav(e, '/privacy')}
+                  className="hover:text-ink-primary transition-colors duration-150"
+                >
+                  Privacy Policy
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/terms"
+                  onClick={(e) => handleNav(e, '/terms')}
+                  className="hover:text-ink-primary transition-colors duration-150"
+                >
+                  Terms of Service
+                </a>
+              </li>
+            </ul>
+          </div>
         </div>
-      </Container>
+
+        {/* Bottom bar */}
+        <div className="mt-12 flex flex-col gap-4 border-t border-border-subtle pt-8 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between">
+          <p className="tabular">
+            AIF v4.5 · © 2026 Sednium Technologies. MIT License.
+          </p>
+          <div className="flex items-center gap-4">
+            <a
+              href="/terms"
+              onClick={(e) => handleNav(e, '/terms')}
+              className="hover:text-ink-primary transition-colors duration-150"
+            >
+              Terms of Service
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/privacy"
+              onClick={(e) => handleNav(e, '/privacy')}
+              className="hover:text-ink-primary transition-colors duration-150"
+            >
+              Privacy Policy
+            </a>
+          </div>
+        </div>
+      </div>
     </footer>
   );
 }

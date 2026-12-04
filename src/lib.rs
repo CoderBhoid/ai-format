@@ -1,11 +1,25 @@
 pub mod bridge;
+pub mod bridge_v2;
 pub mod config;
 pub mod crypto;
 pub mod interrupt;
+pub mod larp;
 pub mod orbital;
+pub mod pr;
+pub mod sidecar;
+pub mod tui;
+pub mod update;
+pub mod v45;
 
 pub use bridge::*;
+pub use bridge_v2::*;
 pub use config::*;
 pub use crypto::*;
 pub use interrupt::*;
+pub use larp::*;
 pub use orbital::*;
+pub use pr::*;
+pub use sidecar::*;
+pub use tui::*;
+pub use update::*;
+pub use v45::*;

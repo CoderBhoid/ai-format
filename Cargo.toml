@@ -1,9 +1,9 @@
 [package]
 name = "aif"
-version = "4.0.0"
+version = "4.5.0"
 edition = "2021"
 authors = ["Bhoid"]
-description = "Deterministic, model-agnostic, local-first version control & state checkpoints for LLMs and agents"
+description = "Deterministic, model-agnostic, local-first version control, thermodynamic agent memory & state checkpoints for LLMs and agents (.ai v4.5)"
 
 [lib]
 name = "aif"
@@ -25,3 +25,10 @@ ctrlc = { version = "3.4", features = ["termination"] }
 dirs = "5.0"
 hex = "0.4"
 chrono = { version = "0.4", features = ["serde"] }
+blake3 = "1.5"
+chacha20poly1305 = "0.10"
+zstd = "0.13"
+similar = "2.6"
+ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
+crossterm = "0.28"
+

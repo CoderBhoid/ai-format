@@ -12,6 +12,7 @@
     "animejs": "^4.5.0",
     "clsx": "2.1.1",
     "framer-motion": "^12.42.0",
+    "lucide-react": "^1.77.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "tailwind-merge": "3.4.0"
