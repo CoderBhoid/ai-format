@@ -47,8 +47,11 @@ fn semver_and_github_payload_parsing() {
     assert_eq!(commit.message, "feat: add aif update");
 }
 
+static AIF_HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn migrate_user_databases_upgrades_v41_with_backup_and_is_idempotent() {
+    let _guard = AIF_HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let ws = unique_test_dir("migrate");
     let home = ws.join("aif_home");
     fs::create_dir_all(&home).unwrap();
@@ -100,7 +103,7 @@ fn migrate_user_databases_upgrades_v41_with_backup_and_is_idempotent() {
     assert_eq!(dry_items[0].status, "skipped");
     assert_eq!(detect_file_magic(&db_path).unwrap(), *MAGIC_V4);
 
-    // 2. Real update --migrate-only upgrades file to v4.5 with backup
+    // 2. Real update --migrate-only upgrades file to v4.5 with backup and relocates into .aif/projects/<project>/
     let opts = UpdateOptions {
         migrate_only: true,
         ..UpdateOptions::default()
@@ -108,15 +111,34 @@ fn migrate_user_databases_upgrades_v41_with_backup_and_is_idempotent() {
     let report = run_update(&ws, &idx_path, model, &opts);
     assert_eq!(report.migrated_count, 1);
     assert_eq!(report.already_latest_count, 0);
-    assert_eq!(detect_file_magic(&db_path).unwrap(), *MAGIC_V45);
+
+    let canonical_db = aif::config::project_aif_path(&ws, proj);
+    assert!(
+        canonical_db.exists(),
+        "Legacy root .ai must be relocated into .aif/projects/<project>/"
+    );
+    assert!(
+        !db_path.exists(),
+        "Old legacy root .ai must be removed after relocation"
+    );
+    assert_eq!(detect_file_magic(&canonical_db).unwrap(), *MAGIC_V45);
 
     let backup_path = report.migrations[0].backup_path.as_ref().unwrap();
     assert!(PathBuf::from(backup_path).exists(), "Timestamped .bak backup must exist");
 
     // Verify encrypted payload survived migration intact
-    let (_hdr, migrated_blocks) = read_all_blocks_v45(&db_path, &keys).unwrap();
+    let (_hdr, migrated_blocks) = read_all_blocks_v45(&canonical_db, &keys).unwrap();
     let (val, _) = migrated_blocks.get("blk_legacy_1").unwrap();
     assert_eq!(val["content"], "Preserve me across v4.5 update");
+
+    // Verify bridges.idx points to canonical_db
+    let idx = aif::bridge_v2::load_bridges_index(&idx_path).unwrap();
+    assert!(
+        idx.projects
+            .values()
+            .any(|p| p.project_id == proj && PathBuf::from(&p.aif_file_path) == canonical_db),
+        "bridges.idx must point to canonical .aif/projects/ path"
+    );
 
     // 3. Second run is idempotent ("already_latest")
     let report2 = run_update(&ws, &idx_path, model, &opts);
@@ -134,6 +156,59 @@ fn migrate_user_databases_upgrades_v41_with_backup_and_is_idempotent() {
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(parsed["already_latest_count"], 1);
+
+    let _ = fs::remove_dir_all(&ws);
+}
+
+#[test]
+fn migrate_user_databases_relocates_legacy_root_v45() {
+    let _guard = AIF_HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let ws = unique_test_dir("relocate_v45");
+    let home = ws.join("aif_home");
+    fs::create_dir_all(&home).unwrap();
+    let idx_path = home.join("bridges.idx");
+    std::env::set_var("AIF_HOME", &home);
+
+    let proj = "root_v45";
+    let model = "default";
+    let key = load_or_create_key(proj, model).unwrap();
+    let keys = derive_keys(&key);
+
+    let legacy_root_db = ws.join(format!("{}.ai", proj));
+    let hdr = AifHeaderV45::new(proj, model);
+    write_file_v45(&legacy_root_db, hdr, &BTreeMap::new(), &keys).unwrap();
+    assert_eq!(detect_file_magic(&legacy_root_db).unwrap(), *MAGIC_V45);
+
+    let items = migrate_user_databases(&ws, &idx_path, model, false);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].status, "migrated");
+
+    let canonical_db = aif::config::project_aif_path(&ws, proj);
+    assert!(canonical_db.exists());
+    assert!(!legacy_root_db.exists());
+    assert_eq!(detect_file_magic(&canonical_db).unwrap(), *MAGIC_V45);
+
+    let items2 = migrate_user_databases(&ws, &idx_path, model, false);
+    assert_eq!(items2.len(), 1);
+    assert_eq!(items2[0].status, "already_latest");
+
+    // Verify `aif list --global --json` lists the relocated project
+    let bin = env!("CARGO_BIN_EXE_aif");
+    let out = Command::new(bin)
+        .args(["list", "--global", "--json"])
+        .current_dir(&ws)
+        .env("AIF_HOME", &home)
+        .output()
+        .expect("aif list --global --json should execute");
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let parsed: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(parsed["global"], true);
+    assert!(parsed["count"].as_u64().unwrap_or(0) >= 1);
+    assert!(parsed["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["project_id"] == proj && p["exists"] == true));
 
     let _ = fs::remove_dir_all(&ws);
 }

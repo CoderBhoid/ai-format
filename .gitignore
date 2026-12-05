@@ -18,6 +18,7 @@ Thumbs.db
 checkpoints/
 keys/
 *.ai
+*.ai.bak.*
 mock_v3_test_conversation/
 optimizer_test.ai
 

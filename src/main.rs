@@ -44,6 +44,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// List registered projects in ~/.aif/bridges.idx and local .ai databases
+    List {
+        /// List the entire global registry (~/.aif/bridges.idx and ~/.aif/projects/)
+        #[arg(short, long)]
+        global: bool,
+    },
     /// Launch the interactive OpenCode-style terminal interface (also default when running bare `aif`)
     Tui {
         #[arg(short, long)]
@@ -2022,6 +2028,145 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         "[+] Optimization finished for '{}'. State modified: {}",
                         file_path.display(),
                         changed
+                    );
+                }
+            }
+        }
+
+        Commands::List { global } => {
+            use std::collections::BTreeSet;
+            let idx = load_bridges_index(&idx_path).ok();
+            let ws_canon = std::fs::canonicalize(&ws_root).unwrap_or_else(|_| ws_root.clone());
+
+            let format_magic = |p: &Path| -> Option<String> {
+                detect_file_magic(p).ok().map(|m| {
+                    if m == *MAGIC_V45 {
+                        "v4.5 (0x0405)".to_string()
+                    } else if m == *MAGIC_V4 {
+                        "v4.1 (AIF4)".to_string()
+                    } else if m == *MAGIC_V3 {
+                        "v3 (AIF3)".to_string()
+                    } else {
+                        format!("unknown ({:?})", m)
+                    }
+                })
+            };
+
+            let mut seen_paths: BTreeSet<PathBuf> = BTreeSet::new();
+            let mut items: Vec<serde_json::Value> = Vec::new();
+
+            if let Some(ref index) = idx {
+                for entry in index.projects.values() {
+                    let entry_ws = PathBuf::from(&entry.workspace_dir);
+                    let entry_ws_canon = std::fs::canonicalize(&entry_ws).unwrap_or(entry_ws);
+                    if !global && entry_ws_canon != ws_canon {
+                        continue;
+                    }
+                    let aif_p = PathBuf::from(&entry.aif_file_path);
+                    let aif_canon = std::fs::canonicalize(&aif_p).unwrap_or_else(|_| aif_p.clone());
+                    seen_paths.insert(aif_canon);
+                    let exists = aif_p.exists();
+                    let fmt = if exists { format_magic(&aif_p) } else { None };
+                    items.push(serde_json::json!({
+                        "project_id": entry.project_id,
+                        "project_uuid": format_uuid(&entry.project_uuid),
+                        "model_id": entry.model_id,
+                        "workspace_dir": entry.workspace_dir,
+                        "aif_file_path": entry.aif_file_path,
+                        "exists": exists,
+                        "format_version": fmt,
+                    }));
+                }
+            }
+
+            let mut scan_dirs: Vec<(PathBuf, PathBuf)> = Vec::new();
+            if global {
+                let global_projects = aif_home.join("projects");
+                if let Ok(entries) = std::fs::read_dir(&global_projects) {
+                    for ent in entries.flatten() {
+                        if ent.path().is_dir() {
+                            scan_dirs.push((ent.path(), aif_home.clone()));
+                        }
+                    }
+                }
+            } else {
+                scan_dirs.push((ws_root.clone(), ws_root.clone()));
+                let local_projects = ws_root.join(".aif").join("projects");
+                if let Ok(entries) = std::fs::read_dir(&local_projects) {
+                    for ent in entries.flatten() {
+                        if ent.path().is_dir() {
+                            scan_dirs.push((ent.path(), ws_root.clone()));
+                        }
+                    }
+                }
+            }
+
+            for (dir, base_ws) in scan_dirs {
+                if let Ok(entries) = std::fs::read_dir(&dir) {
+                    for ent in entries.flatten() {
+                        let p = ent.path();
+                        if p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("ai") {
+                            let canon = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+                            if seen_paths.insert(canon) {
+                                let proj_id = p
+                                    .file_stem()
+                                    .map(|s| s.to_string_lossy().to_string())
+                                    .unwrap_or_else(|| config.default_project.clone());
+                                let fmt = format_magic(&p);
+                                items.push(serde_json::json!({
+                                    "project_id": proj_id,
+                                    "project_uuid": serde_json::Value::Null,
+                                    "model_id": config.default_model,
+                                    "workspace_dir": base_ws.display().to_string(),
+                                    "aif_file_path": p.display().to_string(),
+                                    "exists": true,
+                                    "format_version": fmt,
+                                }));
+                            }
+                        }
+                    }
+                }
+            }
+
+            if json_mode {
+                emit_json(&serde_json::json!({
+                    "global": global,
+                    "idx_path": idx_path.display().to_string(),
+                    "count": items.len(),
+                    "projects": items,
+                }))?;
+            } else if items.is_empty() {
+                println!(
+                    "No AIF projects found ({}).",
+                    if global {
+                        idx_path.display().to_string()
+                    } else {
+                        ws_root.display().to_string()
+                    }
+                );
+            } else {
+                println!(
+                    "AIF Projects ({}, {} found):",
+                    if global { "global registry" } else { "local workspace" },
+                    items.len()
+                );
+                for item in &items {
+                    let pid = item["project_id"].as_str().unwrap_or("-");
+                    let uuid = item["project_uuid"].as_str().unwrap_or("unregistered");
+                    let mdl = item["model_id"].as_str().unwrap_or("-");
+                    let ws = item["workspace_dir"].as_str().unwrap_or("-");
+                    let aif_p = item["aif_file_path"].as_str().unwrap_or("-");
+                    let exists = item["exists"].as_bool().unwrap_or(false);
+                    let fmt = item["format_version"].as_str().unwrap_or("unreadable");
+                    println!(
+                        "  • {} ({}) [model: {}] [{} | {}]\n    ws:  {}\n    aif: {}",
+                        pid,
+                        uuid,
+                        mdl,
+                        if exists { "exists" } else { "missing" },
+                        fmt,
+                        ws,
+                        aif_p
                     );
                 }
             }

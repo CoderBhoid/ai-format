@@ -435,37 +435,154 @@ pub fn migrate_user_databases(
         };
 
         let prev_label = format_magic_label(&magic);
+        let in_aif_projects = db_path
+            .components()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|w| w[0].as_os_str() == ".aif" && w[1].as_os_str() == "projects");
+        let ws_root = if in_aif_projects {
+            db_path
+                .parent()
+                .and_then(|p| p.parent())
+                .and_then(|p| p.parent())
+                .and_then(|p| p.parent())
+                .unwrap_or(workspace_root)
+                .to_path_buf()
+        } else {
+            db_path.parent().unwrap_or(workspace_root).to_path_buf()
+        };
+        let canonical_path = project_aif_path(&ws_root, &proj_id);
+        let needs_relocate = !in_aif_projects && db_path != canonical_path;
 
         if magic == *MAGIC_V45 {
-            // Already v4.5 — ensure sidecar store & registry entry are up to date
-            if !dry_run {
-                if let Some(parent) = db_path.parent() {
-                    let _ = init_sidecar_store(parent);
-                }
-                if let Ok(key) = load_or_create_key(&proj_id, &mdl) {
-                    let keys = derive_keys(&key);
-                    if let Ok((hdr, _)) = read_header_v45(&db_path, &keys) {
-                        if let Some(parent) = db_path.parent() {
+            if !needs_relocate {
+                // Already v4.5 in canonical location — ensure sidecar store & registry entry are up to date
+                if !dry_run {
+                    let _ = init_sidecar_store(&ws_root);
+                    if let Ok(key) = load_or_create_key(&proj_id, &mdl) {
+                        let keys = derive_keys(&key);
+                        if let Ok((hdr, _)) = read_header_v45(&db_path, &keys) {
                             let _ = register_project_uuid(
                                 idx_path,
                                 &hdr.project_uuid,
                                 &proj_id,
                                 &mdl,
-                                parent,
+                                &ws_root,
                                 &db_path,
                             );
                         }
                     }
                 }
+                results.push(DatabaseMigrationItem {
+                    file_path: db_path.display().to_string(),
+                    previous_format: prev_label,
+                    new_format: "v4.5 (0x0405)".to_string(),
+                    status: "already_latest".to_string(),
+                    backup_path: None,
+                    note: None,
+                });
+                continue;
             }
-            results.push(DatabaseMigrationItem {
-                file_path: db_path.display().to_string(),
-                previous_format: prev_label,
-                new_format: "v4.5 (0x0405)".to_string(),
-                status: "already_latest".to_string(),
-                backup_path: None,
-                note: None,
-            });
+
+            if dry_run {
+                results.push(DatabaseMigrationItem {
+                    file_path: db_path.display().to_string(),
+                    previous_format: prev_label,
+                    new_format: "v4.5 (0x0405)".to_string(),
+                    status: "skipped".to_string(),
+                    backup_path: None,
+                    note: Some(
+                        "Dry-run / check-only mode: relocation to .aif/projects/ ready to run"
+                            .to_string(),
+                    ),
+                });
+                continue;
+            }
+
+            let key = match load_or_create_key(&proj_id, &mdl) {
+                Ok(k) => k,
+                Err(e) => {
+                    results.push(DatabaseMigrationItem {
+                        file_path: db_path.display().to_string(),
+                        previous_format: prev_label,
+                        new_format: "unchanged".to_string(),
+                        status: "error".to_string(),
+                        backup_path: None,
+                        note: Some(format!("Key load failed: {}", e)),
+                    });
+                    continue;
+                }
+            };
+            let keys = derive_keys(&key);
+
+            let backup_path = PathBuf::from(format!("{}.bak.{}", db_path.display(), ts));
+            if let Err(e) = fs::copy(&db_path, &backup_path) {
+                results.push(DatabaseMigrationItem {
+                    file_path: db_path.display().to_string(),
+                    previous_format: prev_label,
+                    new_format: "unchanged".to_string(),
+                    status: "error".to_string(),
+                    backup_path: None,
+                    note: Some(format!("Backup failed: {}", e)),
+                });
+                continue;
+            }
+
+            let cfg = load_config();
+            let _ = ensure_project_tier_dirs(&ws_root, &proj_id, &cfg.custom_tiers);
+            let _ = init_sidecar_store(&ws_root);
+            if let Some(parent) = canonical_path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if let Err(e) = fs::copy(&db_path, &canonical_path) {
+                results.push(DatabaseMigrationItem {
+                    file_path: db_path.display().to_string(),
+                    previous_format: prev_label,
+                    new_format: "unchanged".to_string(),
+                    status: "error".to_string(),
+                    backup_path: Some(backup_path.display().to_string()),
+                    note: Some(format!("Relocation copy failed: {}", e)),
+                });
+                continue;
+            }
+
+            match read_header_v45(&canonical_path, &keys) {
+                Ok((hdr, _)) => {
+                    let _ = fs::remove_file(&db_path);
+                    let _ = register_project_uuid(
+                        idx_path,
+                        &hdr.project_uuid,
+                        &proj_id,
+                        &mdl,
+                        &ws_root,
+                        &canonical_path,
+                    );
+                    results.push(DatabaseMigrationItem {
+                        file_path: canonical_path.display().to_string(),
+                        previous_format: prev_label,
+                        new_format: "v4.5 (0x0405)".to_string(),
+                        status: "migrated".to_string(),
+                        backup_path: Some(backup_path.display().to_string()),
+                        note: Some(format!(
+                            "Relocated to {} ({} DAG node(s), {} block(s))",
+                            canonical_path.display(),
+                            hdr.dag_nodes.len(),
+                            hdr.block_index_map.len()
+                        )),
+                    });
+                }
+                Err(e) => {
+                    let _ = fs::remove_file(&canonical_path);
+                    results.push(DatabaseMigrationItem {
+                        file_path: db_path.display().to_string(),
+                        previous_format: prev_label,
+                        new_format: "unchanged".to_string(),
+                        status: "error".to_string(),
+                        backup_path: Some(backup_path.display().to_string()),
+                        note: Some(format!("Relocation verification failed: {}", e)),
+                    });
+                }
+            }
             continue;
         }
 
@@ -511,35 +628,68 @@ pub fn migrate_user_databases(
             continue;
         }
 
-        match read_or_migrate_v45(&db_path, &keys) {
-            Ok((hdr, _blocks, _migrated)) => {
-                if let Some(parent) = db_path.parent() {
-                    let _ = init_sidecar_store(parent);
-                    let _ = register_project_uuid(
-                        idx_path,
-                        &hdr.project_uuid,
-                        &proj_id,
-                        &mdl,
-                        parent,
-                        &db_path,
-                    );
-                }
+        let target_path = if needs_relocate {
+            let cfg = load_config();
+            let _ = ensure_project_tier_dirs(&ws_root, &proj_id, &cfg.custom_tiers);
+            let _ = init_sidecar_store(&ws_root);
+            if let Some(parent) = canonical_path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if let Err(e) = fs::copy(&db_path, &canonical_path) {
                 results.push(DatabaseMigrationItem {
                     file_path: db_path.display().to_string(),
+                    previous_format: prev_label,
+                    new_format: "unchanged".to_string(),
+                    status: "error".to_string(),
+                    backup_path: Some(backup_path.display().to_string()),
+                    note: Some(format!("Relocation copy failed: {}", e)),
+                });
+                continue;
+            }
+            canonical_path.clone()
+        } else {
+            db_path.clone()
+        };
+
+        match read_or_migrate_v45(&target_path, &keys) {
+            Ok((hdr, _blocks, _migrated)) => {
+                let _ = init_sidecar_store(&ws_root);
+                if needs_relocate {
+                    let _ = fs::remove_file(&db_path);
+                }
+                let _ = register_project_uuid(
+                    idx_path,
+                    &hdr.project_uuid,
+                    &proj_id,
+                    &mdl,
+                    &ws_root,
+                    &target_path,
+                );
+                results.push(DatabaseMigrationItem {
+                    file_path: target_path.display().to_string(),
                     previous_format: prev_label,
                     new_format: "v4.5 (0x0405)".to_string(),
                     status: "migrated".to_string(),
                     backup_path: Some(backup_path.display().to_string()),
                     note: Some(format!(
-                        "Upgraded cleanly ({} DAG node(s), {} block(s))",
+                        "{} ({} DAG node(s), {} block(s))",
+                        if needs_relocate {
+                            "Upgraded and relocated cleanly"
+                        } else {
+                            "Upgraded cleanly"
+                        },
                         hdr.dag_nodes.len(),
                         hdr.block_index_map.len()
                     )),
                 });
             }
             Err(e) => {
-                // Restore backup on unexpected migration error
-                let _ = fs::copy(&backup_path, &db_path);
+                if needs_relocate {
+                    let _ = fs::remove_file(&target_path);
+                } else {
+                    // Restore backup on unexpected migration error
+                    let _ = fs::copy(&backup_path, &db_path);
+                }
                 results.push(DatabaseMigrationItem {
                     file_path: db_path.display().to_string(),
                     previous_format: prev_label,

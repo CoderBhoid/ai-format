@@ -296,6 +296,31 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         description: "Reload encrypted workspace state from disk",
     },
     SlashCommandSpec {
+        name: "/project",
+        usage: "/project <name|uuid>",
+        description: "Switch active project from ~/.aif/bridges.idx",
+    },
+    SlashCommandSpec {
+        name: "/open",
+        usage: "/open <name|uuid|path>",
+        description: "Open a project by name, UUID, workspace dir, or .ai path",
+    },
+    SlashCommandSpec {
+        name: "/cd",
+        usage: "/cd <workspace_path>",
+        description: "Switch into a workspace directory and open/init its AIF store",
+    },
+    SlashCommandSpec {
+        name: "/dir",
+        usage: "/dir <workspace_path>",
+        description: "Switch into a workspace directory and open/init its AIF store",
+    },
+    SlashCommandSpec {
+        name: "/list",
+        usage: "/list",
+        description: "List global registered projects and switch to Bridges view",
+    },
+    SlashCommandSpec {
         name: "/home",
         usage: "/home",
         description: "Show centered AIF exploding-star ASCII home screen",
@@ -469,8 +494,13 @@ impl TuiApp {
             .map(|idx| idx.projects.into_values().collect())
             .unwrap_or_default();
 
-        if self.bridge_selected >= self.bridges_heat.len() {
-            self.bridge_selected = self.bridges_heat.len().saturating_sub(1);
+        let bridge_len = if self.bridges_heat.is_empty() {
+            self.registered_projects.len()
+        } else {
+            self.bridges_heat.len()
+        };
+        if self.bridge_selected >= bridge_len {
+            self.bridge_selected = bridge_len.saturating_sub(1);
         }
 
         let visible_len = self.visible_dag_nodes().len();
@@ -555,7 +585,11 @@ impl TuiApp {
                 }
             }
             TuiTab::Bridges => {
-                let len = self.bridges_heat.len();
+                let len = if self.bridges_heat.is_empty() {
+                    self.registered_projects.len()
+                } else {
+                    self.bridges_heat.len()
+                };
                 if len > 0 {
                     self.bridge_selected = (self.bridge_selected + 1) % len;
                     self.inspector_scroll = 0;
@@ -584,7 +618,11 @@ impl TuiApp {
                 }
             }
             TuiTab::Bridges => {
-                let len = self.bridges_heat.len();
+                let len = if self.bridges_heat.is_empty() {
+                    self.registered_projects.len()
+                } else {
+                    self.bridges_heat.len()
+                };
                 if len > 0 {
                     self.bridge_selected = (self.bridge_selected + len - 1) % len;
                     self.inspector_scroll = 0;
@@ -853,6 +891,83 @@ impl TuiApp {
                 Ok(()) => self.set_status(StatusTone::Success, "Reloaded workspace state."),
                 Err(e) => self.set_status(StatusTone::Error, format!("Refresh failed: {}", e)),
             },
+            "/project" | "/open" => {
+                if arg.is_empty() {
+                    self.active_tab = TuiTab::Bridges;
+                    self.set_status(
+                        StatusTone::Info,
+                        format!(
+                            "{} registered project(s) in bridges.idx. Use /project <name|uuid> to switch.",
+                            self.registered_projects.len()
+                        ),
+                    );
+                } else {
+                    if cmd == "/open" {
+                        let candidate = self.resolve_path_arg(arg);
+                        if candidate.is_file() {
+                            self.switch_to_aif_file(&candidate);
+                            return;
+                        } else if candidate.is_dir() {
+                            self.switch_to_workspace_dir(&candidate);
+                            return;
+                        }
+                    }
+                    if let Some(target) = self.find_registered_project(arg) {
+                        self.switch_to_registered_project(&target);
+                    } else {
+                        self.set_status(
+                            StatusTone::Warning,
+                            format!("No registered project matching '{}'.", arg),
+                        );
+                    }
+                }
+            }
+            "/cd" | "/dir" => {
+                if arg.is_empty() {
+                    self.set_status(
+                        StatusTone::Info,
+                        format!(
+                            "Current workspace: {}. Usage: /cd <workspace_path>",
+                            self.workspace_root.display()
+                        ),
+                    );
+                } else {
+                    let target_dir = self.resolve_path_arg(arg);
+                    if target_dir.is_dir() {
+                        self.switch_to_workspace_dir(&target_dir);
+                    } else {
+                        self.set_status(
+                            StatusTone::Error,
+                            format!("Directory not found: {}", target_dir.display()),
+                        );
+                    }
+                }
+            }
+            "/list" | "/projects" => {
+                let _ = self.refresh();
+                self.active_tab = TuiTab::Bridges;
+                let names: Vec<String> = self
+                    .registered_projects
+                    .iter()
+                    .take(6)
+                    .map(|p| p.project_id.clone())
+                    .collect();
+                let preview = if names.is_empty() {
+                    "none".to_string()
+                } else if self.registered_projects.len() > 6 {
+                    format!("{}, ...", names.join(", "))
+                } else {
+                    names.join(", ")
+                };
+                self.set_status(
+                    StatusTone::Info,
+                    format!(
+                        "Global registry ({} project(s)): {}. Use /project <name|uuid> or Enter.",
+                        self.registered_projects.len(),
+                        preview
+                    ),
+                );
+            }
             "/home" | "/logo" => {
                 self.active_tab = TuiTab::Home;
                 self.set_status(StatusTone::Info, "Home screen — press 1-4 or / to navigate.");
@@ -869,6 +984,226 @@ impl TuiApp {
                     format!("Unknown command '{}'. Type /help to view available commands.", cmd),
                 );
             }
+        }
+    }
+
+    fn find_registered_project(&self, query: &str) -> Option<ProjectRegistryEntry> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return None;
+        }
+        let q_no_dash = q.replace('-', "");
+
+        // 1. Exact case-insensitive match on project_id or UUID
+        if let Some(entry) = self.registered_projects.iter().find(|p| {
+            p.project_id.to_lowercase() == q
+                || format_uuid(&p.project_uuid).to_lowercase() == q
+                || hex::encode(p.project_uuid).to_lowercase() == q_no_dash
+        }) {
+            return Some(entry.clone());
+        }
+
+        // 2. Prefix match on project_id or UUID
+        self.registered_projects
+            .iter()
+            .find(|p| {
+                p.project_id.to_lowercase().starts_with(&q)
+                    || format_uuid(&p.project_uuid).to_lowercase().starts_with(&q)
+                    || hex::encode(p.project_uuid)
+                        .to_lowercase()
+                        .starts_with(&q_no_dash)
+            })
+            .cloned()
+    }
+
+    fn resolve_path_arg(&self, raw: &str) -> PathBuf {
+        let trimmed = raw.trim();
+        let expanded = if trimmed == "~" {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(trimmed))
+        } else if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\")) {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|h| PathBuf::from(h).join(rest))
+                .unwrap_or_else(|| PathBuf::from(trimmed))
+        } else {
+            PathBuf::from(trimmed)
+        };
+        if expanded.is_absolute() {
+            expanded
+        } else {
+            self.workspace_root.join(expanded)
+        }
+    }
+
+    fn switch_to_registered_project(&mut self, target: &ProjectRegistryEntry) {
+        let ws = PathBuf::from(&target.workspace_dir);
+        let aif_file = if target.aif_file_path.trim().is_empty() {
+            crate::config::resolve_existing_or_new_project_file(&ws, &target.project_id)
+        } else {
+            PathBuf::from(&target.aif_file_path)
+        };
+
+        let key = match load_or_create_key(&target.project_id, &target.model_id) {
+            Ok(k) => k,
+            Err(e) => {
+                self.set_status(StatusTone::Error, format!("Key load failed: {}", e));
+                return;
+            }
+        };
+
+        self.workspace_root = ws;
+        self.project_id = target.project_id.clone();
+        self.model_id = target.model_id.clone();
+        self.aif_file = aif_file;
+        self.keys = derive_keys(&key);
+        self.filter_query = None;
+        self.dag_selected = 0;
+        self.sandbox_selected = 0;
+        self.inspector_scroll = 0;
+
+        match self.refresh() {
+            Ok(()) => self.set_status(
+                StatusTone::Success,
+                format!(
+                    "Switched to project '{}' ({}).",
+                    self.project_id,
+                    self.workspace_root.display()
+                ),
+            ),
+            Err(e) => self.set_status(
+                StatusTone::Error,
+                format!("Failed to load '{}': {}", self.project_id, e),
+            ),
+        }
+    }
+
+    fn switch_to_workspace_dir(&mut self, dir: &Path) {
+        let canon = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        if let Some(existing) = self.registered_projects.iter().find(|p| {
+            let p_ws = PathBuf::from(&p.workspace_dir);
+            let p_canon = std::fs::canonicalize(&p_ws).unwrap_or(p_ws);
+            p_canon == canon
+        }) {
+            let entry = existing.clone();
+            self.switch_to_registered_project(&entry);
+            return;
+        }
+
+        let cfg = crate::config::load_config();
+        let proj_id = canon
+            .file_name()
+            .map(|n| sanitize_identifier(&n.to_string_lossy()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| cfg.default_project.clone());
+        let model_id = cfg.default_model.clone();
+
+        let _ = crate::config::ensure_project_tier_dirs(&canon, &proj_id, &cfg.custom_tiers);
+        let aif_file = crate::config::resolve_existing_or_new_project_file(&canon, &proj_id);
+        let _ = init_sidecar_store(&canon);
+
+        let key = match load_or_create_key(&proj_id, &model_id) {
+            Ok(k) => k,
+            Err(e) => {
+                self.set_status(StatusTone::Error, format!("Key load failed: {}", e));
+                return;
+            }
+        };
+        let keys = derive_keys(&key);
+
+        if !aif_file.exists() {
+            let hdr = AifHeaderV45::new(&proj_id, &model_id);
+            if let Err(e) = write_file_v45(&aif_file, hdr, &BTreeMap::new(), &keys) {
+                self.set_status(StatusTone::Error, format!("Init failed: {}", e));
+                return;
+            }
+        }
+
+        self.workspace_root = canon;
+        self.project_id = proj_id;
+        self.model_id = model_id;
+        self.aif_file = aif_file;
+        self.keys = keys;
+        self.filter_query = None;
+        self.dag_selected = 0;
+        self.sandbox_selected = 0;
+        self.inspector_scroll = 0;
+
+        match self.refresh() {
+            Ok(()) => self.set_status(
+                StatusTone::Success,
+                format!(
+                    "Opened workspace '{}' (project '{}').",
+                    self.workspace_root.display(),
+                    self.project_id
+                ),
+            ),
+            Err(e) => self.set_status(StatusTone::Error, format!("Open failed: {}", e)),
+        }
+    }
+
+    fn switch_to_aif_file(&mut self, file: &Path) {
+        let canon = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+        if let Some(existing) = self.registered_projects.iter().find(|p| {
+            let p_file = PathBuf::from(&p.aif_file_path);
+            let p_canon = std::fs::canonicalize(&p_file).unwrap_or(p_file);
+            p_canon == canon
+        }) {
+            let entry = existing.clone();
+            self.switch_to_registered_project(&entry);
+            return;
+        }
+
+        let cfg = crate::config::load_config();
+        let ws = canon
+            .parent()
+            .and_then(|p| {
+                let in_proj = p
+                    .parent()
+                    .and_then(|pp| pp.file_name())
+                    .is_some_and(|n| n == "projects");
+                if in_proj {
+                    p.parent().and_then(|pp| pp.parent()).and_then(|ppp| ppp.parent())
+                } else {
+                    Some(p)
+                }
+            })
+            .unwrap_or(&self.workspace_root)
+            .to_path_buf();
+
+        let proj_id = canon
+            .file_stem()
+            .map(|s| sanitize_identifier(&s.to_string_lossy()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| cfg.default_project.clone());
+        let model_id = cfg.default_model.clone();
+
+        let key = match load_or_create_key(&proj_id, &model_id) {
+            Ok(k) => k,
+            Err(e) => {
+                self.set_status(StatusTone::Error, format!("Key load failed: {}", e));
+                return;
+            }
+        };
+
+        self.workspace_root = ws;
+        self.project_id = proj_id;
+        self.model_id = model_id;
+        self.aif_file = canon;
+        self.keys = derive_keys(&key);
+        self.filter_query = None;
+        self.dag_selected = 0;
+        self.sandbox_selected = 0;
+        self.inspector_scroll = 0;
+
+        match self.refresh() {
+            Ok(()) => self.set_status(
+                StatusTone::Success,
+                format!("Opened '{}'.", self.aif_file.display()),
+            ),
+            Err(e) => self.set_status(StatusTone::Error, format!("Open failed: {}", e)),
         }
     }
 
@@ -1173,6 +1508,24 @@ impl TuiApp {
             KeyCode::Char('4') => self.active_tab = TuiTab::SidecarDiff,
             KeyCode::Tab => self.active_tab = self.active_tab.next(),
             KeyCode::BackTab => self.active_tab = self.active_tab.prev(),
+            KeyCode::Enter => {
+                if self.active_tab == TuiTab::Bridges {
+                    let target = if let Some(h) = self.bridges_heat.get(self.bridge_selected) {
+                        self.registered_projects
+                            .iter()
+                            .find(|p| format_uuid(&p.project_uuid) == h.target_project_uuid)
+                            .cloned()
+                    } else {
+                        self.registered_projects
+                            .get(self.bridge_selected)
+                            .or_else(|| self.registered_projects.first())
+                            .cloned()
+                    };
+                    if let Some(proj) = target {
+                        self.switch_to_registered_project(&proj);
+                    }
+                }
+            }
             KeyCode::Down | KeyCode::Char('j') => self.select_next(),
             KeyCode::Up | KeyCode::Char('k') => self.select_prev(),
             KeyCode::Char('J') | KeyCode::PageDown => {
@@ -1440,19 +1793,12 @@ fn render_home_logo_screen(frame: &mut Frame, app: &TuiApp, area: Rect) {
     };
 
     lines.push(Line::from(""));
-    lines.push(Line::from(vec![
-        Span::styled(
-            "A I F  v4.5",
-            Style::default()
-                .fg(TEXT_PRIMARY)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("  ·  ", Style::default().fg(BORDER_SUBTLE)),
-        Span::styled(
-            "Encrypted Cognitive Memory",
-            Style::default().fg(CORAL),
-        ),
-    ]));
+    lines.push(Line::from(Span::styled(
+        "A I F  v4.5",
+        Style::default()
+            .fg(TEXT_PRIMARY)
+            .add_modifier(Modifier::BOLD),
+    )));
     lines.push(Line::from(vec![
         Span::styled(
             format!("{}.ai", sanitize_identifier(&app.project_id)),
@@ -1928,6 +2274,10 @@ fn render_bridges_inspector(frame: &mut Frame, app: &TuiApp, area: Rect) {
             app.registered_projects.len()
         ),
         Style::default().fg(CORAL).add_modifier(Modifier::BOLD),
+    )));
+    lines.push(Line::from(Span::styled(
+        "Hint: /project <name> to switch  ·  /open <name|uuid|path>  ·  /cd <dir>  ·  Enter to switch",
+        Style::default().fg(TEXT_MUTED),
     )));
     lines.push(Line::from(""));
 
