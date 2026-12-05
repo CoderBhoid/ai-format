@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 
 $InstallDir = if ($env:AIF_INSTALL_DIR) { $env:AIF_INSTALL_DIR } else { "$env:USERPROFILE\.local\bin" }
 $Repo = "CoderBhoid/ai-format"
-$Version = "v4.0.0"
+$Version = "v4.5.0"
 
 Write-Host "[*] Installing AIF V4: Deterministic Version Control & State Checkpoints for LLMs and Agents..." -ForegroundColor Cyan
 

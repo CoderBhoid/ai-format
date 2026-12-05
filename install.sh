@@ -3,7 +3,7 @@ set -e
 
 INSTALL_DIR="${AIF_INSTALL_DIR:-$HOME/.local/bin}"
 REPO="CoderBhoid/ai-format"
-VERSION="v4.0.0"
+VERSION="v4.5.0"
 
 echo "[*] Installing AIF V4: Deterministic Version Control & State Checkpoints for LLMs and Agents..."
 
